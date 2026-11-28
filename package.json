@@ -14,7 +14,8 @@
     "job": "node scripts/job.js",
     "test": "mocha",
     "smoke": "node scripts/smoke.js",
-    "check:ui": "node scripts/ui-check.js"
+    "check:ui": "node scripts/ui-check.js",
+    "stripe:listen": "stripe listen --forward-to localhost:3000/api/v1/stripe/webhook --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,charge.refund.updated"
   },
   "license": "UNLICENSED",
   "dependencies": {
