@@ -227,6 +227,12 @@ export class Order extends BaseModel {
   }
 
   // One order. Somebody else's order is a 404 for a customer, as if it did not exist.
+  // The money is in (a Stripe webhook, or the reconcile job): the system marks the order paid, with
+  // an empty "by" in the history, and the customer gets the "paid" email.
+  async confirmPayment({ note } = {}) {
+    await this.#changeStatus('paid', { note });
+  }
+
   // A Stripe payment page stays open until expiresAt: the order must not be cancelled before it closes.
   async keepUnpaidUntil(expiresAt) {
     if (this.payBy && this.payBy >= expiresAt) return;

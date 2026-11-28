@@ -15,6 +15,7 @@ import { productCreate, productListQuery, productUpdate } from './modules/produc
 import { requestLogs } from './modules/request-logs/controller.js';
 import { requestLogListQuery } from './modules/request-logs/schemas.js';
 import { sessions } from './modules/sessions/controller.js';
+import { stripeEvents } from './modules/stripe-events/controller.js';
 import { sessionCreate, sessionDelete } from './modules/sessions/schemas.js';
 import { shippingMethods } from './modules/shipping/controller.js';
 import { shippingCreate, shippingListQuery, shippingUpdate } from './modules/shipping/schemas.js';
@@ -101,5 +102,7 @@ export const routes = [
 
   // ---------- Payments (Stripe) ----------
   { method: 'post', path: '/api/v1/payments', auth: 'user', validate: { body: paymentCreate }, handler: payments.create },
+  // Stripe's webhook: no login, proven by Stripe's signature instead (see lib/stripe.js).
+  { method: 'post', path: '/api/v1/stripe/webhook', handler: stripeEvents.receive },
   { method: 'get', path: '/api/v1/transactions', auth: 'user', validate: { query: transactionListQuery }, handler: transactions.list },
 ];

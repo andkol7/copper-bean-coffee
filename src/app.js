@@ -8,6 +8,8 @@ import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { logRequests } from './middleware/requestLog.js';
 import { buildRouter } from './router.js';
 
+export const STRIPE_WEBHOOK_PATH = '/api/v1/stripe/webhook';
+
 // Builds the Express app without starting it. server.js calls listen();
 // tests pass the app straight to Supertest, so no real port is needed.
 // Tests can pass their own route list; the real app uses src/routes.js.
@@ -32,7 +34,16 @@ export function createApp({ routes, rateLimits = config.NODE_ENV !== 'test', req
   if (requestLogs) app.use(logRequests);
 
   // JSON bodies only, and small ones: an API like this never needs more.
-  app.use(express.json({ limit: '100kb' }));
+  // The Stripe webhook also keeps the exact bytes it came with (req.rawBody): Stripe's signature is
+  // over those bytes, and parsed-then-reprinted JSON would not match it.
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, res, buf) => {
+        if (req.originalUrl === STRIPE_WEBHOOK_PATH) req.rawBody = buf;
+      },
+    }),
+  );
 
   // The website: plain HTML pages with browser JavaScript that calls this same API (public/).
   // /cart finds cart.html, / finds index.html. Only files that exist are served; everything else

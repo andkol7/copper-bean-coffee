@@ -54,6 +54,16 @@ export class StripePaymentAccount extends PaymentAccount {
   // is always Stripe's and never ours.
   async startCheckout({ order, transaction, expiresAt, successUrl, cancelUrl }) {
     const ids = { orderId: order.id, transactionId: transaction.id, orderNumber: order.number };
+
+    // Stripe fills its page from its customer: name, phone and billing address. They start as the
+    // order's delivery address (the customer can change them there, if the card's address differs).
+    const a = order.shippingAddress;
+    await stripeGateway.get().customers.update(this.data.stripeCustomerId, {
+      name: a.name,
+      phone: a.phone,
+      address: { line1: a.line1, line2: a.line2 ?? '', city: a.city, postal_code: a.postalCode, country: a.country },
+    });
+
     const session = await stripeGateway.get().checkout.sessions.create(
       {
         mode: 'payment',
@@ -64,6 +74,9 @@ export class StripePaymentAccount extends PaymentAccount {
         metadata: ids,
         payment_intent_data: { metadata: ids },
         saved_payment_method_options: { payment_method_save: 'enabled' },
+        // Always in the order's currency (US dollars): no "pay in your own currency" offer, so the
+        // amount Stripe reports and any refund are exactly the order's.
+        adaptive_pricing: { enabled: false },
         success_url: successUrl,
         cancel_url: cancelUrl,
         expires_at: Math.floor(expiresAt.getTime() / 1000),
@@ -72,6 +85,43 @@ export class StripePaymentAccount extends PaymentAccount {
       { idempotencyKey: `checkout-${transaction.id}` },
     );
     return { id: session.id, url: session.url, expiresAt };
+  }
+
+  // What Stripe says about a payment page: 'open', 'complete' (the customer paid) or 'expired'.
+  async checkoutState(sessionId) {
+    return (await this.checkoutSession(sessionId)).status;
+  }
+
+  // The whole payment page as Stripe has it now.
+  async checkoutSession(sessionId) {
+    return stripeGateway.get().checkout.sessions.retrieve(sessionId);
+  }
+
+  // What a payment was made with: the card's brand and last 4 digits, and whether the customer
+  // chose to save it (then Stripe attached it to our Stripe customer).
+  async paymentDetails(paymentIntentId) {
+    const intent = await stripeGateway.get().paymentIntents.retrieve(paymentIntentId, { expand: ['payment_method'] });
+    const method = intent.payment_method;
+    const card = method?.card
+      ? { brand: method.card.brand, last4: method.card.last4, expMonth: method.card.exp_month, expYear: method.card.exp_year, wallet: method.card.wallet?.type ?? null }
+      : null;
+    return {
+      paymentIntentId: intent.id,
+      paymentMethodId: method?.id ?? null,
+      methodType: method?.type ?? null, // card, link...
+      card,
+      saved: Boolean(method?.customer) && method.customer === this.data.stripeCustomerId,
+    };
+  }
+
+  // Adds a saved card to the account, once (atomic: two payments at once cannot add it twice).
+  async rememberCard({ paymentMethodId, card }) {
+    if (!paymentMethodId || !card) return;
+    await StripePaymentAccount.updateOne(
+      { _id: this.id, 'data.cards.id': { $ne: paymentMethodId } },
+      { $push: { 'data.cards': { id: paymentMethodId, brand: card.brand, last4: card.last4, expMonth: card.expMonth, expYear: card.expYear } } },
+      { required: false },
+    );
   }
 
   // Closes a payment page that is still open, so it can no longer take money. A page that is

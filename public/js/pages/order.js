@@ -35,7 +35,7 @@ page('Order', async (app) => {
       // paid when Stripe's webhook reaches the server, a moment later.
       query('payment') === 'success' && order.status === 'pending_payment' && notice('Thank you! Stripe is confirming the payment; this page will show it as paid in a moment.', 'success'),
       query('payment') === 'cancelled' && order.status === 'pending_payment' && notice('The payment was not finished. You can try again.', 'warning'),
-      payButton(order),
+      query('payment') !== 'success' && payButton(order),
       h('h1', {}, `Order ${order.number} `, statusBadge(order.status)),
       h('p', { class: 'muted' }, `Placed ${date(order.createdAt)}`),
       h(
@@ -83,6 +83,20 @@ page('Order', async (app) => {
   };
 
   await draw();
+
+  // Back from Stripe with a payment: the order turns paid when the webhook arrives, a few seconds
+  // later. Look again every 2 seconds, for a minute, and redraw once it has changed.
+  if (query('payment') === 'success') {
+    for (let i = 0; i < 30; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const now = await api('GET', `/orders/${encodeURIComponent(query('id'))}`);
+      if (now.status !== 'pending_payment') {
+        history.replaceState(null, '', `/order?id=${now.id}`);
+        await draw();
+        return;
+      }
+    }
+  }
 });
 
 // "Pay by card" for the customer's own unpaid order: the server opens a Stripe payment page and the

@@ -65,6 +65,11 @@ const DEFAULTS = {
     paymentSuccess: '{appUrl}/order?id={orderId}&payment=success',
     paymentCancelled: '{appUrl}/order?id={orderId}&payment=cancelled',
   },
+  // Payments: how often the job reconcile-payments asks Stripe about payments still open, in case a
+  // webhook was lost (or the server was down when it came).
+  payments: {
+    reconcileMinutes: 5,
+  },
   // How many saved addresses one customer may keep.
   addresses: {
     maxPerUser: 10,
@@ -95,6 +100,10 @@ const DEFAULTS = {
     cancelledByCustomer: 'you cancelled it',
     cancelledByShop: 'the shop cancelled it',
     notPayable: 'Only an order that is waiting for payment can be paid',
+    paymentBeingConfirmed: 'This order has just been paid; Stripe is confirming it, please wait a moment',
+    webhookSignatureInvalid: 'This request is not signed by Stripe',
+    paidByCard: 'Paid by card{card}',
+    paidAfterCancel: 'Paid when the order no longer waited for payment (cancelled, or paid another way): refund it',
     paymentsNotSetUp: 'Card payments are not set up on this server',
     paymentProviderFailed: 'The payment service did not answer, please try again',
     returnUrlNotAllowed: 'The return address must be on this shop\'s website ({allowed})',

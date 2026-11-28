@@ -30,8 +30,14 @@ function fakeStripe() {
     created: [],
     expired: [],
     madeCustomers: [],
+    customerUpdates: [],
+    states: {},
     fail: null,
     customers: {
+      update: async (id, params) => {
+        fake.customerUpdates.push({ id, params });
+        return { id, ...params };
+      },
       create: async (params, options) => {
         // Like Stripe with an idempotency key: the same key gives the same customer back.
         const known = fake.madeCustomers.find((c) => c.options.idempotencyKey === options.idempotencyKey);
@@ -51,8 +57,11 @@ function fakeStripe() {
         },
         expire: async (id) => {
           fake.expired.push(id);
+          fake.states[id] = 'expired';
           return { id, status: 'expired' };
         },
+        // A page is open until a test says the customer paid it (states[id] = 'complete').
+        retrieve: async (id) => ({ id, status: fake.states[id] ?? 'open' }),
       },
     },
   };
@@ -178,6 +187,21 @@ describe('payments: Stripe Checkout', () => {
     });
   });
 
+  it("Stripe's page starts with the name, phone and address of the order filled in", async () => {
+    const order = await placeOrder();
+    await pay(order.id);
+    expect(stripe.customerUpdates).to.deep.equal([
+      {
+        id: 'cus_test_1',
+        params: {
+          name: 'Ann Smith',
+          phone: '+380 67 123 45 67',
+          address: { line1: '1 Khreshchatyk St', line2: '', city: 'Kyiv', postal_code: '01001', country: 'UA' },
+        },
+      },
+    ]);
+  });
+
   it('free delivery is not a line on the Stripe page', async () => {
     const order = await placeOrder(4); // $58.00, over the $50 threshold
     await pay(order.id);
@@ -217,6 +241,28 @@ describe('payments: Stripe Checkout', () => {
     const second = await pay(order.id);
     expect(second.body.id).to.not.equal(first.body.id);
     expect(stripe.expired).to.deep.equal(['cs_test_1']);
+    expect((await TransactionCollection.findById(first.body.id)).status).to.equal('expired');
+  });
+
+  it('a page that was paid but not yet confirmed blocks a second payment (no paying twice)', async () => {
+    const order = await placeOrder();
+    const first = await pay(order.id);
+    stripe.states[first.body.details.checkoutSessionId] = 'complete'; // paid; the webhook is still on its way
+
+    const second = await pay(order.id);
+    expect(second.status).to.equal(409);
+    expect(second.body.error.message).to.equal(settings.message('paymentBeingConfirmed'));
+    expect(stripe.created).to.have.length(1);
+    expect(stripe.expired).to.have.length(0); // the paid page is not touched
+  });
+
+  it('a page that closed on Stripe unpaid is replaced', async () => {
+    const order = await placeOrder();
+    const first = await pay(order.id);
+    stripe.states[first.body.details.checkoutSessionId] = 'expired';
+    const second = await pay(order.id);
+    expect(second.status).to.equal(201);
+    expect(second.body.id).to.not.equal(first.body.id);
     expect((await TransactionCollection.findById(first.body.id)).status).to.equal('expired');
   });
 

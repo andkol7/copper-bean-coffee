@@ -5,12 +5,15 @@
 import 'dotenv/config';
 import { spawn } from 'node:child_process';
 import mongoose from 'mongoose';
+import Stripe from 'stripe';
 import { dropThrowaway, throwawayUri } from './lib/throwaway-db.js';
 
 const PORT = 3998;
 const BASE = `http://localhost:${PORT}`;
 const ADMIN = { email: 'smoke-admin@copperbean.test', password: 'smoke admin password 1' };
 const DEMO = { email: 'demo@copperbean.test', password: 'demo-password-123' };
+
+const WEBHOOK_SECRET = 'whsec_smoke_check_only';
 
 const throwaway = throwawayUri(process.env.MONGODB_URI, 'smoke');
 const { uri, name: SMOKE_DB } = throwaway;
@@ -25,6 +28,8 @@ const env = {
   // codes from the server's terminal. An empty key means "not set" (config.js).
   RESEND_API_KEY: '',
   MAIL_FROM: '',
+  // A webhook secret of the check's own, so it can sign events like Stripe does.
+  STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
   SEED_ADMIN_EMAIL: ADMIN.email,
   SEED_ADMIN_PASSWORD: ADMIN.password,
 };
@@ -97,7 +102,7 @@ try {
   section('System');
   await expectStatus('server is up', 200, 'GET', '/health');
   const spec = await expectStatus('API description', 200, 'GET', '/docs/openapi.json');
-  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 38);
+  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 41);
   const nope = await expectStatus('unknown route, JSON error', 404, 'GET', '/api/v1/nothing');
   check('error shape { error: { code, message } }', nope.body?.error?.code === 'not_found');
 
@@ -260,6 +265,17 @@ try {
   check('name and email wiped', wiped.body?.name === 'Deleted user' && wiped.body?.email?.endsWith('@deleted.invalid'));
   await expectStatus('...the old token stops working', 401, 'GET', '/api/v1/users/me', { token: demo.accessToken });
   await expectStatus('...the order is still there', 200, 'GET', `/api/v1/orders/${order.id}`, { token: admin.accessToken });
+
+  // ---------- Stripe webhook ----------
+  section('Stripe webhook');
+  const event = JSON.stringify({ id: 'evt_smoke_1', object: 'event', type: 'checkout.session.completed', data: { object: { id: 'cs_not_ours', payment_status: 'paid' } } });
+  const postEvent = (signature, body = event) =>
+    fetch(`${BASE}/api/v1/stripe/webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(signature ? { 'Stripe-Signature': signature } : {}) }, body });
+  const signed = await postEvent(Stripe.webhooks.generateTestHeaderString({ payload: event, secret: WEBHOOK_SECRET }));
+  const signedBody = await signed.json();
+  check('a signed event is accepted (about a page that is not ours: nothing changes)', signed.status === 200 && signedBody.outcome === 'unknown', `${signed.status} ${signedBody.outcome}`);
+  check('no signature: 400', (await postEvent(null)).status === 400);
+  check('signed with another secret: 400', (await postEvent(Stripe.webhooks.generateTestHeaderString({ payload: event, secret: 'whsec_other' }))).status === 400);
 
   // ---------- Rate limit ----------
   section('Rate limit per IP');

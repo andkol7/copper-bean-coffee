@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { config } from '../config.js';
-import { serviceUnavailable } from './errors.js';
+import { badRequest, serviceUnavailable } from './errors.js';
 import { settings } from '../modules/settings/model.js';
 
 // The one Stripe client of the app. Made on first use, so a server without STRIPE_SECRET_KEY still
@@ -19,3 +19,17 @@ export const stripeGateway = {
     return this.client;
   },
 };
+
+// Proves a webhook comes from Stripe: Stripe signs the exact bytes of the body with our webhook
+// secret, so the check needs the raw body (app.js keeps it for this path) and refuses anything
+// changed on the way, or sent by somebody else. The signature also holds a time, so an old
+// captured request cannot be replayed (Stripe's default tolerance: 5 minutes).
+export function verifyStripeWebhook(rawBody, signature) {
+  if (!config.STRIPE_WEBHOOK_SECRET) throw serviceUnavailable(settings.message('paymentsNotSetUp'));
+  if (!rawBody || !signature) throw badRequest(settings.message('webhookSignatureInvalid'));
+  try {
+    return Stripe.webhooks.constructEvent(rawBody, signature, config.STRIPE_WEBHOOK_SECRET);
+  } catch {
+    throw badRequest(settings.message('webhookSignatureInvalid'));
+  }
+}
