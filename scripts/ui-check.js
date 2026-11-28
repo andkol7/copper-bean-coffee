@@ -272,6 +272,29 @@ try {
   await waitText('Deleted.');
   check('a custom template can be deleted', !(await page.$eval('.template-list', (e) => e.innerText)).includes('newsletter.welcome'));
 
+  await go('/staff/team');
+  await waitText('Add a member of staff');
+  check('Staff lists the admin, marked as you, with no delete button for yourself', (await text()).includes('(you)') && (await page.$$('tbody button.danger')).length === 0);
+  await page.type('form.grid-form input[name=name]', 'Olena Manager');
+  await page.type('form.grid-form input[name=email]', 'olena@copperbean.test');
+  await page.type('form.grid-form input[name=password]', 'olena password 1');
+  await page.click('form.grid-form button[type=submit]');
+  await waitText('Olena Manager can log in now as a manager');
+  // The message comes first and the list is reloaded right after it: wait until the page's
+  // requests are done, so the rows used below are the new ones, not ones about to be replaced.
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  check('the admin adds a manager', (await page.$eval('tbody', (e) => e.innerText)).includes('olena@copperbean.test'));
+  // Rows are found by email: the order of the list changes with roles and dates.
+  const olenaRow = "//tbody/tr[contains(., 'olena@copperbean.test')]";
+  await (await page.$('::-p-xpath(' + olenaRow + '//select)')).select('admin');
+  await waitText('Olena Manager is now an admin');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  check('a role is changed from the list', true);
+  await (await page.$('::-p-xpath(' + olenaRow + '//button)')).click();
+  await waitText('Olena Manager was deleted');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  check('a member of staff is removed', !(await page.$eval('tbody', (e) => e.innerText)).includes('olena@copperbean.test'));
+
   // ---------- Email code and register ----------
   section('Email code and registration');
   await page.click('#site-header button.link');
@@ -333,6 +356,8 @@ try {
 } catch (err) {
   failed++;
   console.log(`\n  ✘ the run stopped: ${err.message.split('\n')[0]}`);
+  // Where it stopped: the lines of this script (or of the page's scripts) in the stack.
+  console.log((err.stack ?? '').split('\n').filter((line) => line.includes('ui-check.js') || line.includes('/js/')).slice(0, 3).join('\n'));
 } finally {
   await browser?.close();
   server?.kill();
