@@ -84,18 +84,22 @@ page('Order', async (app) => {
 
   await draw();
 
-  // Back from Stripe with a payment: the order turns paid when the webhook arrives, a few seconds
-  // later. Look again every 2 seconds, for a minute, and redraw once it has changed.
+  // Back from Stripe with a payment: the order turns paid when the webhook arrives, usually a few
+  // seconds later; if the webhook is lost, the job reconcile-payments settles it within minutes.
+  // Look again every 2 seconds for half a minute, then every 10 seconds, for up to 10 minutes;
+  // a failed look (network) is just skipped. Redraw once the order has changed.
   if (query('payment') === 'success') {
-    for (let i = 0; i < 30; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      const now = await api('GET', `/orders/${encodeURIComponent(query('id'))}`);
-      if (now.status !== 'pending_payment') {
+    const started = Date.now();
+    while (Date.now() - started < 10 * 60_000) {
+      await new Promise((resolve) => setTimeout(resolve, Date.now() - started < 30_000 ? 2000 : 10_000));
+      const now = await api('GET', `/orders/${encodeURIComponent(query('id'))}`).catch(() => null);
+      if (now && now.status !== 'pending_payment') {
         history.replaceState(null, '', `/order?id=${now.id}`);
         await draw();
         return;
       }
     }
+    app.prepend(notice('The payment is taking longer to confirm than usual. Reload the page in a few minutes; if it still shows unpaid, contact us.', 'warning'));
   }
 });
 
