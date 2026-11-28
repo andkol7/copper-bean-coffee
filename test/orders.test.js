@@ -391,11 +391,12 @@ describe('orders', () => {
   });
 
   describe('orders nobody pays for', () => {
-    const backdate = (id, minutes) =>
-      OrderCollection.collection.updateOne(
-        { _id: new mongoose.Types.ObjectId(id) },
-        { $set: { createdAt: new Date(Date.now() - minutes * 60_000) } },
-      );
+    // Pretend the order was placed `minutes` ago: its deadline (payBy) moves back with it.
+    const backdate = (id, minutes) => {
+      const createdAt = new Date(Date.now() - minutes * 60_000);
+      const payBy = new Date(createdAt.getTime() + settings.orders.unpaidExpireMinutes * 60_000);
+      return OrderCollection.collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: { createdAt, payBy } });
+    };
 
     it('are cancelled after the time in settings, and the stock goes back', async () => {
       const old = (await place()).body;
@@ -421,12 +422,25 @@ describe('orders', () => {
       expect((await OrderCollection.findById(paid.id)).status).to.equal('paid');
     });
 
-    it('the waiting time comes from settings', async () => {
-      const order = (await place()).body;
-      await backdate(order.id, 61);
+    it('the waiting time comes from settings, and is fixed in the order when it is placed', async () => {
       await settings.update({ orders: { unpaidExpireMinutes: 120 } });
-      expect(await Order.cancelExpired()).to.equal(0);
+      const order = (await place()).body;
+      const waited = (new Date(order.payBy) - new Date(order.createdAt)) / 60_000;
+      expect(Math.round(waited)).to.equal(120);
+
+      // A later change does not move the deadline of an order that was already placed:
+      // its customer was told "pay within 120 minutes".
       await settings.update({ orders: { unpaidExpireMinutes: 30 } });
+      await OrderCollection.collection.updateOne({ _id: new mongoose.Types.ObjectId(order.id) }, { $set: { createdAt: new Date(Date.now() - 61 * 60_000) } });
+      expect(await Order.cancelExpired()).to.equal(0);
+    });
+
+    it('orders made before payBy existed still expire by their age', async () => {
+      const order = (await place()).body;
+      await OrderCollection.collection.updateOne(
+        { _id: new mongoose.Types.ObjectId(order.id) },
+        { $set: { createdAt: new Date(Date.now() - 61 * 60_000) }, $unset: { payBy: 1 } },
+      );
       expect(await Order.cancelExpired()).to.equal(1);
     });
 

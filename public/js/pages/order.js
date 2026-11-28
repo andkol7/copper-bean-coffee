@@ -31,6 +31,11 @@ page('Order', async (app) => {
       app,
       h('p', {}, session.isStaff ? h('a', { href: '/staff/orders' }, '← All orders') : h('a', { href: '/account' }, '← My orders')),
       query('placed') && notice(`Thank you! Order ${order.number} is placed. Unpaid orders are cancelled after an hour.`, 'success'),
+      // Back from the Stripe page. "success" only means the customer finished there: the order turns
+      // paid when Stripe's webhook reaches the server, a moment later.
+      query('payment') === 'success' && order.status === 'pending_payment' && notice('Thank you! Stripe is confirming the payment; this page will show it as paid in a moment.', 'success'),
+      query('payment') === 'cancelled' && order.status === 'pending_payment' && notice('The payment was not finished. You can try again.', 'warning'),
+      payButton(order),
       h('h1', {}, `Order ${order.number} `, statusBadge(order.status)),
       h('p', { class: 'muted' }, `Placed ${date(order.createdAt)}`),
       h(
@@ -79,6 +84,32 @@ page('Order', async (app) => {
 
   await draw();
 });
+
+// "Pay by card" for the customer's own unpaid order: the server opens a Stripe payment page and the
+// browser goes there. The card is typed on Stripe's page, never on ours.
+function payButton(order) {
+  if (order.status !== 'pending_payment' || String(order.customer) !== session.user?.id) return null;
+  const form = h(
+    'form',
+    {
+      class: 'panel stack',
+      onsubmit: (event) => {
+        event.preventDefault();
+        busy(form, async () => {
+          // The website says where Stripe should send the customer back: this same page.
+          const back = (result) => `${location.origin}/order?id=${order.id}&payment=${result}`;
+          const payment = await api('POST', '/payments', { orderId: order.id, successUrl: back('success'), cancelUrl: back('cancelled') });
+          location.href = payment.details.checkoutUrl;
+        });
+      },
+    },
+    h('h3', {}, `To pay: ${money(order.totalCents)}`),
+    order.payBy && h('p', { class: 'muted' }, `Please pay before ${date(order.payBy)}, otherwise the order is cancelled.`),
+    h('button', { type: 'submit' }, 'Pay by card'),
+    h('p', { class: 'muted small' }, 'You go to a secure Stripe page and come back here. Test card: 4242 4242 4242 4242, any future date, any CVC.'),
+  );
+  return form;
+}
 
 // The buttons this user may press now.
 function actions(order, redraw) {

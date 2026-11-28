@@ -7,6 +7,8 @@ import { orderCreate, orderListQuery, orderStatusChange } from './modules/orders
 import { emailTemplates } from './modules/email-templates/controller.js';
 import { emailTemplateCreate, emailTemplateUpdate } from './modules/email-templates/schemas.js';
 import { otp } from './modules/otp/controller.js';
+import { payments, transactions } from './modules/transactions/controller.js';
+import { paymentCreate, transactionListQuery } from './modules/transactions/schemas.js';
 import { otpRequest } from './modules/otp/schemas.js';
 import { products } from './modules/products/controller.js';
 import { productCreate, productListQuery, productUpdate } from './modules/products/schemas.js';
@@ -96,4 +98,8 @@ export const routes = [
   { method: 'get', path: '/api/v1/email-templates/:key', auth: 'admin', handler: emailTemplates.get },
   { method: 'patch', path: '/api/v1/email-templates/:key', auth: 'admin', validate: { body: emailTemplateUpdate }, handler: emailTemplates.update },
   { method: 'delete', path: '/api/v1/email-templates/:key', auth: 'admin', handler: emailTemplates.remove },
+
+  // ---------- Payments (Stripe) ----------
+  { method: 'post', path: '/api/v1/payments', auth: 'user', validate: { body: paymentCreate }, handler: payments.create },
+  { method: 'get', path: '/api/v1/transactions', auth: 'user', validate: { query: transactionListQuery }, handler: transactions.list },
 ];

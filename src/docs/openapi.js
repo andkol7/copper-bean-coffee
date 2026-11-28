@@ -60,6 +60,9 @@ export const SUMMARIES = {
   'PATCH /api/v1/email-templates/:key': "Change a template's subject, text or switch it off (admin)",
   'DELETE /api/v1/email-templates/:key': "Delete a template of your own; the shop's own cannot be deleted (admin)",
 
+  'POST /api/v1/payments': 'Start paying for an order by card: answers with the Stripe payment page to send the customer to',
+  'GET /api/v1/transactions': 'Payments and refunds of an order (?order=id): customers see their own',
+
   'GET /api/v1/request-logs': 'The request log: every API request with status, time and errors (admin)',
 };
 
@@ -159,6 +162,8 @@ export function buildOpenApi(list = appRoutes) {
       { name: 'addresses', description: "Each user's saved delivery addresses" },
       { name: 'orders', description: 'Placing and handling orders' },
       { name: 'customers', description: 'The CRM view of customers' },
+      { name: 'payments', description: 'Card payments through Stripe Checkout' },
+      { name: 'transactions', description: 'Every payment and refund of an order' },
       { name: 'email-templates', description: 'The texts of the emails the shop sends' },
       { name: 'request-logs', description: 'What happened: every API request, kept two weeks' },
       { name: 'system', description: 'Service checks' },

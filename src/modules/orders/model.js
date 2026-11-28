@@ -1,5 +1,4 @@
 import { OrderCollection } from './schema.js';
-import { config } from '../../config.js';
 import { BaseModel } from '../../lib/BaseModel.js';
 import { badRequest, conflict, forbidden, unauthorized } from '../../lib/errors.js';
 import { formatMoney } from '../../lib/template.js';
@@ -70,6 +69,7 @@ export class Order extends BaseModel {
       this.totalCents = subtotalCents + shippingCents;
       this.status = 'pending_payment';
       this.statusHistory = [{ status: 'pending_payment', at: new Date(), by: actor.id }];
+      this.payBy = new Date(Date.now() + settings.orders.unpaidExpireMinutes * 60_000);
 
       // The number comes last, once the order is certain to go through, so a refused order
       // does not use one up (a number can still be lost if saving fails right after this).
@@ -179,7 +179,7 @@ export class Order extends BaseModel {
       shippingPrice: this.shipping.priceCents ? formatMoney(this.shipping.priceCents) : 'free',
       total: formatMoney(this.totalCents),
       address: [a.name, a.line1, a.line2, `${a.postalCode} ${a.city}, ${a.country}`, a.phone].filter(Boolean).join('\n'),
-      orderUrl: `${config.APP_URL}/order?id=${this.id}`,
+      orderUrl: settings.link('order', { orderId: this.id }),
     };
   }
 
@@ -188,7 +188,12 @@ export class Order extends BaseModel {
   static async cancelExpired() {
     const cutoff = new Date(Date.now() - settings.orders.unpaidExpireMinutes * 60_000);
     const { items } = await this.list(
-      { status: 'pending_payment', createdAt: { $lt: cutoff } },
+      {
+        status: 'pending_payment',
+        // payBy is set on every new order (and moved while a payment page is open); orders made
+        // before it existed fall back to their age.
+        $or: [{ payBy: { $lt: new Date() } }, { payBy: null, createdAt: { $lt: cutoff } }],
+      },
       { limit: 100, sort: { createdAt: 1, _id: 1 } },
     );
 
@@ -222,6 +227,12 @@ export class Order extends BaseModel {
   }
 
   // One order. Somebody else's order is a 404 for a customer, as if it did not exist.
+  // A Stripe payment page stays open until expiresAt: the order must not be cancelled before it closes.
+  async keepUnpaidUntil(expiresAt) {
+    if (this.payBy && this.payBy >= expiresAt) return;
+    await this.updateIf({ status: 'pending_payment' }, { $set: { payBy: expiresAt } });
+  }
+
   static async findFor(id, actor) {
     return actor.isStaff ? this.findById(id) : this.findOne({ _id: id, customer: actor.id });
   }

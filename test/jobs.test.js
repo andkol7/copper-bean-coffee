@@ -166,7 +166,7 @@ describe('jobs', () => {
       }).create({ actor: u.ann });
       await OrderCollection.collection.updateOne(
         { _id: new mongoose.Types.ObjectId(order.id) },
-        { $set: { createdAt: new Date(Date.now() - 120 * 60_000) } },
+        { $set: { createdAt: new Date(Date.now() - 120 * 60_000), payBy: new Date(Date.now() - 60 * 60_000) } },
       );
       return order;
     };

@@ -1,5 +1,6 @@
 import { SettingCollection } from './schema.js';
 import { BaseModel } from '../../lib/BaseModel.js';
+import { config } from '../../config.js';
 import { render } from '../../lib/template.js';
 
 // Shop settings: limits and short messages. One object for the whole app.
@@ -56,6 +57,14 @@ const DEFAULTS = {
     enabled: true,
     keepDays: 14,
   },
+  // Addresses of the website's pages, for emails and for the Stripe return pages when a client
+  // does not send its own. {appUrl} is APP_URL from .env. Changing the site's pages is a change here,
+  // not in the code.
+  links: {
+    order: '{appUrl}/order?id={orderId}',
+    paymentSuccess: '{appUrl}/order?id={orderId}&payment=success',
+    paymentCancelled: '{appUrl}/order?id={orderId}&payment=cancelled',
+  },
   // How many saved addresses one customer may keep.
   addresses: {
     maxPerUser: 10,
@@ -85,6 +94,10 @@ const DEFAULTS = {
     templateUnknownPlaceholders: 'Unknown placeholders: {unknown}. This email can use: {allowed}',
     cancelledByCustomer: 'you cancelled it',
     cancelledByShop: 'the shop cancelled it',
+    notPayable: 'Only an order that is waiting for payment can be paid',
+    paymentsNotSetUp: 'Card payments are not set up on this server',
+    paymentProviderFailed: 'The payment service did not answer, please try again',
+    returnUrlNotAllowed: 'The return address must be on this shop\'s website ({allowed})',
     slugNeeded: 'The slug could not be made from the name, please send one (letters, digits, hyphens)',
     ownRole: 'You cannot change your own role',
     deletedUserName: 'Deleted user',
@@ -138,6 +151,13 @@ class Settings {
     await SettingRecord.updateOne({ key: KEY }, { $set: { values: {} } }, { upsert: true });
     this.#apply();
     return this;
+  }
+
+  // An address on the website: settings.link('order', { orderId }) -> http://localhost:3000/order?id=...
+  link(name, vars = {}) {
+    const template = this.links[name];
+    if (template === undefined) throw new Error(`No link "${name}" in settings`);
+    return render(template, { appUrl: config.APP_URL, ...vars });
   }
 
   // A short message with its {placeholders} filled in: settings.message('otpCooldown', { seconds: 42 }).

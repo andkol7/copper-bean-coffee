@@ -23,6 +23,10 @@ const schema = z.object({
   // refused in production. MAIL_FROM must be on a domain verified in Resend.
   RESEND_API_KEY: z.string().startsWith('re_', 'RESEND_API_KEY starts with re_').optional(),
   MAIL_FROM: z.string().optional(),
+  // Stripe (test mode). The secret key starts payments; the webhook secret checks that a webhook
+  // really comes from Stripe (locally it is printed by `stripe listen`).
+  STRIPE_SECRET_KEY: z.string().startsWith('sk_', 'STRIPE_SECRET_KEY starts with sk_').optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_', 'STRIPE_WEBHOOK_SECRET starts with whsec_').optional(),
 });
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ''));

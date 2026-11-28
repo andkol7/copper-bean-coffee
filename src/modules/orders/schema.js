@@ -87,14 +87,18 @@ const orderSchema = new mongoose.Schema(
     currency: { type: String, default: 'usd' },
     status: { type: String, enum: ORDER_STATUSES, default: 'pending_payment' },
     statusHistory: { type: [statusChangeSchema], default: [] },
+    // An unpaid order is cancelled after this moment (the job expire-orders). It starts at
+    // settings.orders.unpaidExpireMinutes and moves later while a Stripe payment page is still open.
+    payBy: { type: Date },
     note: { type: String, trim: true, maxlength: 500 },
   },
   { timestamps: true },
 );
 
-// "My orders" and the CRM list by status, newest first.
+// "My orders" and the CRM list by status, newest first. The last one finds unpaid orders past payBy.
 orderSchema.index({ customer: 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
+orderSchema.index({ status: 1, payBy: 1 });
 
 orderSchema.plugin(toJSONPlugin);
 

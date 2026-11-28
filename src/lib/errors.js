@@ -20,3 +20,6 @@ export const tooManyRequests = (message = 'Too many requests, try again later', 
   if (retryAfterSeconds > 0) err.retryAfterSeconds = Math.ceil(retryAfterSeconds);
   return err;
 };
+
+// Something this server depends on is missing or failing (payments not set up, Stripe not answering).
+export const serviceUnavailable = (message) => new HttpError(503, 'service_unavailable', message);

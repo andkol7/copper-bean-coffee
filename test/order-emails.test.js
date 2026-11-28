@@ -97,7 +97,7 @@ describe('order emails', () => {
 
   it('an order that expires unpaid is cancelled with the "not paid in time" reason', async () => {
     const order = await place();
-    await OrderCollection.collection.updateOne({ _id: new mongoose.Types.ObjectId(order.id) }, { $set: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) } });
+    await OrderCollection.collection.updateOne({ _id: new mongoose.Types.ObjectId(order.id) }, { $set: { createdAt: new Date(Date.now() - 2 * 60 * 60_000), payBy: new Date(Date.now() - 60 * 60_000) } });
     await Order.cancelExpired();
     expect(last().text).to.include(`is cancelled: ${settings.message('orderExpired')}.`);
   });
