@@ -61,7 +61,8 @@ export const SUMMARIES = {
   'DELETE /api/v1/email-templates/:key': "Delete a template of your own; the shop's own cannot be deleted (admin)",
 
   'POST /api/v1/payments': 'Start paying for an order by card: answers with the Stripe payment page to send the customer to',
-  'POST /api/v1/stripe/webhook': "Stripe's events (payments, expired pages); only accepted with Stripe's signature",
+  'POST /api/v1/stripe/webhook': "Stripe's events (payments, expired pages, refunds); only accepted with Stripe's signature",
+  'POST /api/v1/refunds': 'Give money back from a payment, all or part (admin); by card through Stripe, a manual payment is only recorded',
   'GET /api/v1/transactions': 'Payments and refunds of an order (?order=id): customers see their own',
 
   'GET /api/v1/request-logs': 'The request log: every API request with status, time and errors (admin)',

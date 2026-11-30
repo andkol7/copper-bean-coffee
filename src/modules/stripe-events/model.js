@@ -1,5 +1,5 @@
 import { BaseModel } from '../../lib/BaseModel.js';
-import { Payment } from '../transactions/model.js';
+import { StripePayment } from '../transactions/stripe-payment.js';
 import { StripeEventCollection } from './schema.js';
 
 const KEEP_DAYS = 30;
@@ -15,21 +15,27 @@ export class StripeEvent extends BaseModel {
   static async handle(event) {
     if (await this.findOne({ _id: event.id }, { required: false })) return 'duplicate';
 
-    const session = event.data.object;
+    const object = event.data.object; // a Checkout session, a charge or a refund, by event type
     let outcome;
     switch (event.type) {
       case 'checkout.session.completed': // a card: paid now (payment_status "paid")
       case 'checkout.session.async_payment_succeeded': // a slower method (bank debit...) paid later
-        outcome = await Payment.settleCheckout(session);
+        outcome = await StripePayment.settleCheckout(object);
         break;
       case 'checkout.session.async_payment_failed':
-        outcome = await Payment.closeCheckout(session, 'failed');
+        outcome = await StripePayment.closeCheckout(object, 'failed');
         break;
       case 'checkout.session.expired':
-        outcome = await Payment.closeCheckout(session, 'expired');
+        outcome = await StripePayment.closeCheckout(object, 'expired');
+        break;
+      case 'charge.refunded': // a refund of a payment (ours, or made in the Stripe Dashboard)
+        outcome = await StripePayment.syncCharge(object);
+        break;
+      case 'charge.refund.updated': // a refund changed: went through late, or failed
+        outcome = await StripePayment.syncRefund(object);
         break;
       default:
-        outcome = 'ignored'; // not one we act on (refunds come in the next step)
+        outcome = 'ignored'; // not one we act on
     }
 
     // Written after the handling: if handling failed, Stripe gets an error and sends the event

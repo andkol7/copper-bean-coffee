@@ -1,6 +1,6 @@
 import { Order } from '../modules/orders/model.js';
 import { settings } from '../modules/settings/model.js';
-import { Payment } from '../modules/transactions/model.js';
+import { StripePayment } from '../modules/transactions/stripe-payment.js';
 
 // The periodic jobs: work that has to happen from time to time without anybody asking for it.
 // A job is only WHAT to do and how often; it does not know who runs it. Two things can:
@@ -19,10 +19,10 @@ export const jobs = {
     run: () => Order.cancelExpired(),
   },
   'reconcile-payments': {
-    description: 'Asks Stripe about card payments still open here, in case a webhook was lost',
+    description: 'Asks Stripe about card payments and refunds still open here, in case a webhook was lost',
     everyMinutes: () => settings.payments.reconcileMinutes,
-    // Returns how many payments it settled or closed.
-    run: () => Payment.reconcile(),
+    // Returns how many payments and refunds it settled or closed.
+    run: () => StripePayment.reconcile(),
   },
 };
 

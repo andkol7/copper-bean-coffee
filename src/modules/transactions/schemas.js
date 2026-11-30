@@ -13,3 +13,10 @@ export const transactionListQuery = z.object({
   type: z.enum(TRANSACTION_TYPES).optional(),
   status: z.enum(TRANSACTION_STATUSES).optional(),
 });
+
+// POST /api/v1/refunds (admin): which payment, how much (no amount = everything left), and why.
+export const refundCreate = z.object({
+  paymentId: objectId,
+  amountCents: z.number().int().positive().optional(),
+  reason: z.string().trim().min(1).max(300).optional(),
+});

@@ -212,6 +212,14 @@ try {
   await waitText('Completed');
   const history = await page.$eval('.history', (e) => e.innerText);
   check('paid -> shipped -> completed, with the note in the history', history.includes('Paid') && history.includes('Bank transfer') && history.includes('Completed') && !(await text()).includes('Mark as'));
+  // Marking paid by hand recorded a payment; the admin gives part of it back.
+  check('the order lists its payment, recorded by hand', (await text()).includes('Payments and refunds') && (await text()).includes('recorded by hand'));
+  await fill('.refund-form input[name=amount]', '5');
+  await page.type('.refund-form input[name=reason]', 'One bag arrived torn');
+  await page.click('.refund-form button[type=submit]'); // the "Refund ...?" question is accepted above
+  await waitText('Refunded $5.00');
+  const afterRefund = await text();
+  check('a $5 refund: in the history and the payments, the order stays completed', afterRefund.includes('Refunded $5.00: One bag arrived torn') && afterRefund.includes('−$5.00') && afterRefund.includes('left)') && (await page.$eval('h1 .badge', (e) => e.innerText)) === 'Completed');
   // ---------- Staff pages ----------
   section('Staff pages');
   const adminHeader = await header();
@@ -233,7 +241,7 @@ try {
   await go('/staff/customers?sort=spent');
   await waitText('customer');
   const customersText = await text();
-  check('Customers shows the demo customer with 2 orders and $68.00 spent', customersText.includes('Demo Customer') && customersText.includes('$68.00'));
+  check('Customers shows the demo customer with $63.00 spent ($68.00 less the $5 refund)', customersText.includes('Demo Customer') && customersText.includes('$63.00'));
   await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.click('table a')]);
   await waitText('Recent orders');
   const card = await text();

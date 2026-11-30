@@ -85,6 +85,8 @@ const orderSchema = new mongoose.Schema(
     shippingAddress: { type: orderAddressSchema, required: true },
     totalCents: wholeCents(), // subtotal + shipping, worked out by the server
     currency: { type: String, default: 'usd' },
+    // Money given back so far (refunds that went through). Equal to the total: the order is refunded.
+    refundedCents: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ORDER_STATUSES, default: 'pending_payment' },
     statusHistory: { type: [statusChangeSchema], default: [] },
     // An unpaid order is cancelled after this moment (the job expire-orders). It starts at

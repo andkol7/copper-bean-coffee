@@ -24,6 +24,8 @@ page('Order', async (app) => {
       render(app, h('h1', {}, 'Order not found'), h('p', {}, h('a', { href: '/account' }, 'Back to my orders')));
       return;
     }
+    // The order's money: payments and refunds (a customer gets their own, as with the order).
+    const { items: transactions } = await api('GET', `/transactions?order=${order.id}&limit=50`).catch(() => ({ items: [] }));
     document.title = `${order.number} · Copper Bean Coffee`;
     const a = order.shippingAddress;
 
@@ -78,6 +80,7 @@ page('Order', async (app) => {
           ),
         ),
       ),
+      moneyPanel(transactions, draw),
       actions(order, draw),
     );
   };
@@ -162,6 +165,79 @@ function actions(order, redraw) {
         ),
       ),
     ),
+  );
+  return form;
+}
+
+// ---------- Payments and refunds ----------
+
+const TRANSACTION_LABELS = { pending: 'In progress', succeeded: 'Done', failed: 'Failed', expired: 'Expired' };
+
+// What the order's money did. Payment pages that closed unpaid are left out: they are noise for
+// people reading the order. An admin also gets a refund form under each payment with money left.
+function moneyPanel(transactions, redraw) {
+  const shown = transactions.filter((tx) => tx.status !== 'expired').reverse(); // oldest first, like the history
+  if (shown.length === 0) return null;
+  const isAdmin = session.user?.role === 'admin';
+  const refundable = shown.filter((tx) => tx.type === 'payment' && tx.status === 'succeeded' && tx.amountCents > (tx.refundedCents ?? 0));
+  return h(
+    'div',
+    { class: 'panel' },
+    h('h3', {}, 'Payments and refunds'),
+    h(
+      'table',
+      { class: 'table' },
+      h(
+        'tbody',
+        {},
+        shown.map((tx) =>
+          h(
+            'tr',
+            {},
+            h('td', {}, tx.type === 'refund' ? 'Refund' : 'Payment'),
+            h('td', {}, `${tx.type === 'refund' ? '−' : ''}${money(tx.amountCents)}`),
+            h('td', {}, TRANSACTION_LABELS[tx.status] ?? tx.status),
+            h('td', {}, describe(tx)),
+            h('td', { class: 'muted' }, date(tx.createdAt)),
+          ),
+        ),
+      ),
+    ),
+    isAdmin && refundable.map((payment) => refundForm(payment, redraw)),
+  );
+}
+
+// "visa •••• 4242", "recorded by hand", plus the note (a refund's reason).
+function describe(tx) {
+  const card = tx.details?.card;
+  const how = card ? `${card.brand} •••• ${card.last4}` : tx.type === 'payment' && !tx.details?.checkoutSessionId ? 'recorded by hand' : '';
+  return [how, tx.note, tx.details?.failure && `failed: ${tx.details.failure}`].filter(Boolean).join(' · ');
+}
+
+// Admin: give money back from one payment, all of what is left or a part.
+function refundForm(payment, redraw) {
+  const left = payment.amountCents - (payment.refundedCents ?? 0);
+  const amount = h('input', { type: 'number', name: 'amount', min: '0.01', max: (left / 100).toFixed(2), step: '0.01', value: (left / 100).toFixed(2), required: true });
+  const reason = h('input', { name: 'reason', maxlength: 300, placeholder: 'Reason (the customer sees it in the email)' });
+  const form = h(
+    'form',
+    {
+      class: 'stack refund-form',
+      onsubmit: (event) => {
+        event.preventDefault();
+        const cents = Math.round(Number(amount.value) * 100);
+        const how = payment.details?.card ? 'to the card' : 'as given back by hand';
+        if (!confirm(`Refund ${money(cents)} ${how}? This cannot be undone.`)) return;
+        busy(form, async () => {
+          await api('POST', '/refunds', { paymentId: payment.id, amountCents: cents, ...(reason.value.trim() ? { reason: reason.value.trim() } : {}) });
+          await redraw();
+        });
+      },
+    },
+    h('h4', {}, `Refund from the payment of ${money(payment.amountCents)}`, left < payment.amountCents ? ` (${money(left)} left)` : ''),
+    h('label', {}, 'Amount, $ ', amount),
+    reason,
+    h('button', { type: 'submit', class: 'danger' }, 'Refund'),
   );
   return form;
 }

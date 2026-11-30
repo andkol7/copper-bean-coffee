@@ -57,6 +57,14 @@ export const SYSTEM_TEMPLATES = {
     subject: 'Order {number} is cancelled',
     text: 'Hi {name},\n\nOrder {number} is cancelled: {reason}.\n\nNothing will be charged, and the items are back on sale. If this is a mistake, you are welcome to order again.\n\nYour order: {orderUrl}',
   },
+  'order.refunded': {
+    description: 'Sent when money for an order is given back, all of it or a part',
+    variables: { ...ORDER_VARIABLES, amount: 'the money given back now', refundedTotal: 'all the money given back for this order so far', reason: 'why' },
+    subject: 'Refund of {amount} for order {number}',
+    text:
+      'Hi {name},\n\nWe have refunded {amount} for order {number}. Reason: {reason}.\n\nRefunded for this order in total: {refundedTotal} of {total}. ' +
+      'It usually takes 5 to 10 days for the money to show on your statement, depending on your bank.\n\nYour order: {orderUrl}',
+  },
 };
 
 // An email text with {placeholders}, found by key.

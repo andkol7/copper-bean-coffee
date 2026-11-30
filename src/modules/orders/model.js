@@ -11,14 +11,17 @@ import { ShippingMethod } from '../shipping/model.js';
 import { User } from '../users/model.js';
 
 // The state machine: from which status to which, and which roles may do it.
-//   pending_payment -> paid       an admin, by hand, until Stripe does it (phase 2)
+//   pending_payment -> paid       Stripe (the webhook), or an admin by hand (recorded as a manual payment)
 //   pending_payment -> cancelled  the customer (their own order), a manager, an admin
 //   paid -> shipped -> completed  a manager or an admin
-// Anything not listed is refused, e.g. cancelling a paid order (that is a refund, phase 2).
+//   paid | shipped | completed -> refunded   only through a refund of all the money (no roles: nobody
+//                                            can just set it, the status follows the money)
+// Anything not listed is refused, e.g. cancelling a paid order (that is a refund).
 const TRANSITIONS = {
   pending_payment: { paid: ['admin'], cancelled: ['customer', 'manager', 'admin'] },
-  paid: { shipped: ['manager', 'admin'] },
-  shipped: { completed: ['manager', 'admin'] },
+  paid: { shipped: ['manager', 'admin'], refunded: [] },
+  shipped: { completed: ['manager', 'admin'], refunded: [] },
+  completed: { refunded: [] },
 };
 
 // An order. Customers place and cancel their own; staff see all and move them along.
@@ -125,15 +128,24 @@ export class Order extends BaseModel {
   async update({ status, note } = {}, { actor } = {}) {
     if (!actor) throw unauthorized();
     await this.#changeStatus(status, { actor, note });
+    // Marking paid by hand is a payment too (cash, a bank transfer): it is recorded as a manual
+    // transaction, so the order's money is always in its transactions and can be refunded the same way.
+    // (Imported here, not at the top: the transactions module imports this one.)
+    if (status === 'paid') {
+      const { ManualPayment } = await import('../transactions/manual-payment.js');
+      await ManualPayment.record(this, { actor, note });
+    }
     return this;
   }
 
-  // actor is empty when the system itself cancels an expired order.
-  async #changeStatus(to, { actor, note }) {
+  // actor is empty when the system itself cancels an expired order. bySystem: the change follows
+  // from something that already happened (a refund went through), so no role check; the actor is
+  // still written into the history.
+  async #changeStatus(to, { actor, note, bySystem = false }) {
     const from = this.status;
     const roles = TRANSITIONS[from]?.[to];
     if (!roles) throw conflict(settings.message('statusNotAllowed', { from, to }));
-    if (actor && !roles.includes(actor.role)) throw forbidden(settings.message('forbidden'));
+    if (actor && !bySystem && !roles.includes(actor.role)) throw forbidden(settings.message('forbidden'));
 
     // The change applies only if the order still has the status we saw. Two people pressing the
     // button at once cannot both win, and stock below is released exactly once.
@@ -143,7 +155,9 @@ export class Order extends BaseModel {
     );
     if (!changed) throw conflict(settings.message('statusChanged'));
 
-    if (to === 'cancelled') await Order.#releaseStock(this.items);
+    // Back on the shelf: a cancelled order, or one refunded before it was sent. Once shipped, the
+    // goods are with the customer, and getting them back is a separate story.
+    if (to === 'cancelled' || (to === 'refunded' && from === 'paid')) await Order.#releaseStock(this.items);
 
     // Tell the customer. For a cancel, say why: the note given, else who did it.
     const EMAILS = { paid: 'order.paid', shipped: 'order.shipped', cancelled: 'order.cancelled' };
@@ -231,6 +245,33 @@ export class Order extends BaseModel {
   // an empty "by" in the history, and the customer gets the "paid" email.
   async confirmPayment({ note } = {}) {
     await this.#changeStatus('paid', { note });
+  }
+
+  // A refund went through (refunds live in the transactions module). Adds it to the order's
+  // refunded money; all of it back = the order is refunded, otherwise the history notes the part.
+  // The customer gets the "refunded" email either way.
+  async recordRefund({ amountCents, actor, reason }) {
+    await this.updateIf({}, { $inc: { refundedCents: amountCents } }); // atomic, reloads the order
+    const note = settings.message('refundNote', { amount: formatMoney(amountCents), reason: reason ? `: ${reason}` : '' });
+    const all = this.refundedCents >= this.totalCents;
+    let statusChanged = false;
+    if (all && TRANSITIONS[this.status]?.refunded) {
+      try {
+        await this.#changeStatus('refunded', { actor, note, bySystem: true });
+        statusChanged = true;
+      } catch (err) {
+        if (err.status !== 409) throw err; // a second refund finishing at the same moment did it
+      }
+    }
+    if (!statusChanged) {
+      // A part, or an order that was not a sale any more (cancelled, then paid): only the history.
+      await this.updateIf({}, { $push: { statusHistory: { status: this.status, at: new Date(), by: actor?.id, note } } });
+    }
+    await this.#notify('order.refunded', {
+      amount: formatMoney(amountCents),
+      refundedTotal: formatMoney(this.refundedCents),
+      reason: reason || settings.message('refundNoReason'),
+    });
   }
 
   // A Stripe payment page stays open until expiresAt: the order must not be cancelled before it closes.

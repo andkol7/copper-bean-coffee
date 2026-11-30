@@ -102,7 +102,7 @@ try {
   section('System');
   await expectStatus('server is up', 200, 'GET', '/health');
   const spec = await expectStatus('API description', 200, 'GET', '/docs/openapi.json');
-  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 41);
+  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 42);
   const nope = await expectStatus('unknown route, JSON error', 404, 'GET', '/api/v1/nothing');
   check('error shape { error: { code, message } }', nope.body?.error?.code === 'not_found');
 
@@ -221,6 +221,19 @@ try {
   const card = await expectStatus("a customer's card", 200, 'GET', `/api/v1/customers/${demo.user.id}`, { token: mgr.accessToken });
   check('card has recent orders and addresses', card.body?.recentOrders?.length === 3 && card.body?.addresses?.length === 2);
   await expectStatus('a customer cannot open the CRM', 403, 'GET', '/api/v1/customers', { token: demo.accessToken });
+
+  section('Refunds');
+  const money = await expectStatus("the order's transactions", 200, 'GET', `/api/v1/transactions?order=${order.id}`, { token: admin.accessToken });
+  const manualPayment = money.body?.items?.find((tx) => tx.type === 'payment');
+  check('marking paid by hand recorded a payment of $33.99', manualPayment?.status === 'succeeded' && manualPayment?.amountCents === 3399);
+  await expectStatus('a manager cannot refund', 403, 'POST', '/api/v1/refunds', { token: mgr.accessToken, body: { paymentId: manualPayment?.id } });
+  const part = await expectStatus('admin refunds $10 of it', 201, 'POST', '/api/v1/refunds', { token: admin.accessToken, body: { paymentId: manualPayment?.id, amountCents: 1000, reason: 'One bag arrived torn' } });
+  check('a manual refund is done at once', part.body?.status === 'succeeded');
+  await expectStatus('more than is left is refused', 409, 'POST', '/api/v1/refunds', { token: admin.accessToken, body: { paymentId: manualPayment?.id, amountCents: 5000 } });
+  const afterPart = await expectStatus('the order after a part refund', 200, 'GET', `/api/v1/orders/${order.id}`, { token: admin.accessToken });
+  check('still completed, the part is in the history', afterPart.body?.status === 'completed' && afterPart.body?.refundedCents === 1000 && afterPart.body?.statusHistory?.at(-1)?.note === 'Refunded $10.00: One bag arrived torn');
+  const spentNow = await expectStatus("the customer's card again", 200, 'GET', `/api/v1/customers/${demo.user.id}`, { token: mgr.accessToken });
+  check('spent is less the refund: $23.99', spentNow.body?.stats?.spentCents === 2399);
 
   section('Products and shipping (staff)');
   const added = (await expectStatus('add a product', 201, 'POST', '/api/v1/products', { token: mgr.accessToken, body: { name: 'Smoke Roast', category: 'coffee', priceCents: 999, stock: 3 } })).body;

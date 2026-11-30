@@ -9,7 +9,7 @@ import { User } from '../users/model.js';
 // A customer is not a separate collection: it is a User with the role customer. This class is the
 // CRM's read-only view of them, adding what the shop knows about each one from their orders:
 //   orders       how many orders they placed (any status)
-//   spentCents   the money of their paid, shipped and completed orders
+//   spentCents   the money of their paid, shipped and completed orders, less refunds
 //   lastOrderAt  when they last ordered
 // Editing a customer goes through /api/v1/users (admin); CRM notes come in phase 3.
 export class Customer extends User {
@@ -83,7 +83,7 @@ export class Customer extends User {
       $group: {
         _id: null,
         orders: { $sum: 1 },
-        spentCents: { $sum: { $cond: [{ $in: ['$status', SPENT_STATUSES] }, '$totalCents', 0] } },
+        spentCents: { $sum: { $cond: [{ $in: ['$status', SPENT_STATUSES] }, { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] }, 0] } },
         lastOrderAt: { $max: '$createdAt' },
       },
     };

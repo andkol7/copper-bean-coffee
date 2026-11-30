@@ -1,7 +1,9 @@
 import mongoose from 'mongoose';
 import { toJSONPlugin } from '../../db.js';
+import { PAYMENT_ACCOUNT_TYPES } from '../payment-accounts/schema.js';
 
-// How this module's data is stored in MongoDB. The record classes in model.js work on top of it.
+// How this module's data is stored in MongoDB. The record classes (model.js and one file per
+// provider) work on top of it.
 
 // ---------- Transaction ----------
 
@@ -11,13 +13,16 @@ export const TRANSACTION_STATUSES = ['pending', 'succeeded', 'failed', 'expired'
 
 // One movement of money for an order: a payment in or a refund out. An order can have several
 // (a payment page that expired and a second one that went through, two partial refunds...).
-// The order knows nothing about Stripe; which provider it was is the PaymentAccount's business.
+// The order knows nothing about Stripe: each provider is a class of its own (stripe-payment.js,
+// manual-payment.js), chosen by `provider`.
 const transactionSchema = new mongoose.Schema(
   {
     order: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true },
     customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     paymentAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentAccount', required: true },
     type: { type: String, enum: TRANSACTION_TYPES, required: true },
+    // Who moved the money, the same as the payment account's type. A refund has its payment's.
+    provider: { type: String, enum: PAYMENT_ACCOUNT_TYPES, required: true },
     status: { type: String, enum: TRANSACTION_STATUSES, default: 'pending' },
     amountCents: {
       type: Number,
@@ -32,6 +37,11 @@ const transactionSchema = new mongoose.Schema(
     // so deleting a saved card never changes past payments. For Stripe:
     //   { checkoutSessionId: 'cs_...', checkoutUrl, paymentIntentId: 'pi_...', card: { brand, last4 } }
     details: { type: mongoose.Schema.Types.Mixed, default: {} },
+    // A refund: the payment it gives money back from.
+    payment: { type: mongoose.Schema.Types.ObjectId, ref: 'Transaction' },
+    // A payment: how much of it is refunded or being refunded. Pending refunds count too, so two
+    // refunds at the same moment can never give back more than was paid.
+    refundedCents: { type: Number, default: 0, min: 0 },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // empty when Stripe or the system did it
     note: { type: String, trim: true, maxlength: 500 },
   },
@@ -44,6 +54,10 @@ transactionSchema.index(
   { 'details.checkoutSessionId': 1 },
   { unique: true, partialFilterExpression: { 'details.checkoutSessionId': { $type: 'string' } } },
 );
+
+// From Stripe's refund events: the payment by its PaymentIntent, a refund by Stripe's refund id.
+transactionSchema.index({ 'details.paymentIntentId': 1 }, { partialFilterExpression: { 'details.paymentIntentId': { $type: 'string' } } });
+transactionSchema.index({ 'details.refundId': 1 }, { unique: true, partialFilterExpression: { 'details.refundId': { $type: 'string' } } });
 
 transactionSchema.plugin(toJSONPlugin);
 
