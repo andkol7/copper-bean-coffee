@@ -220,6 +220,8 @@ try {
   await waitText('Refunded $5.00');
   const afterRefund = await text();
   check('a $5 refund: in the history and the payments, the order stays completed', afterRefund.includes('Refunded $5.00: One bag arrived torn') && afterRefund.includes('−$5.00') && afterRefund.includes('left)') && (await page.$eval('h1 .badge', (e) => e.innerText)) === 'Completed');
+  const refundEntry = await page.$eval('.history li:last-child', (e) => e.innerText);
+  check('the refund entry in the history shows no status (it did not change), the totals show the refunded sum', refundEntry.startsWith('Refunded $5.00') && (await text()).includes('Refunded	−$5.00'));
   // ---------- Staff pages ----------
   section('Staff pages');
   const adminHeader = await header();
@@ -237,6 +239,7 @@ try {
   await go('/staff/orders?number=cb-1001');
   await waitText('1 order');
   check('search by number (any letter case)', (await text()).includes('CB-1001'));
+  check('the list shows a partial refund under the total', (await text()).includes('$5.00 refunded'));
 
   await go('/staff/customers?sort=spent');
   await waitText('customer');

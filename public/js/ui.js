@@ -27,6 +27,13 @@ export function render(target, ...children) {
 // Prices are whole cents in the API: 1450 -> "$14.50".
 export const money = (cents) => `$${(cents / 100).toFixed(2)}`;
 
+// An order's total in lists, with a line for money given back when only part of it was:
+// "$32.99" and under it "$10.00 refunded". A fully refunded order says so in its status badge.
+export function orderTotal(order) {
+  const partly = order.refundedCents > 0 && order.status !== 'refunded';
+  return [money(order.totalCents), partly ? h('div', { class: 'muted small' }, `${money(order.refundedCents)} refunded`) : null];
+}
+
 export const date = (value) =>
   new Date(value).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 

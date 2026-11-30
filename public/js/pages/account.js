@@ -1,6 +1,6 @@
 import { api, session, updateStoredUser } from '../api.js';
 import { page, requireLogin } from '../layout.js';
-import { busy, date, formValues, h, money, notice, render, statusBadge } from '../ui.js';
+import { busy, date, formValues, h, notice, orderTotal, render, statusBadge } from '../ui.js';
 
 // My account: orders, addresses, profile, password. For staff the order list shows every order.
 page('My account', async (app) => {
@@ -44,7 +44,7 @@ async function ordersTable(pageNumber = 1) {
               h('td', {}, h('a', { href: `/order?id=${order.id}` }, order.number)),
               h('td', {}, date(order.createdAt)),
               h('td', {}, statusBadge(order.status)),
-              h('td', {}, money(order.totalCents)),
+              h('td', {}, orderTotal(order)),
             ),
           ),
         ),

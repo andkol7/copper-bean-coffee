@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { page, requireRole } from '../layout.js';
-import { date, h, money, render, statusBadge, STATUS_LABELS } from '../ui.js';
+import { date, h, orderTotal, render, statusBadge, STATUS_LABELS } from '../ui.js';
 
 // /staff/orders: every order, newest first, with a status filter and a search by number.
 // ?customer=<id> narrows it to one customer (the customer card links here). Filters live in the URL.
@@ -44,7 +44,7 @@ page('Orders', async (app) => {
                 h('td', {}, h('a', { href: `/staff/customer?id=${order.customer}` }, order.shippingAddress.name)),
                 h('td', {}, order.items.reduce((sum, item) => sum + item.quantity, 0)),
                 h('td', {}, statusBadge(order.status)),
-                h('td', {}, money(order.totalCents)),
+                h('td', {}, orderTotal(order)),
               ),
             ),
           ),

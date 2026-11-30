@@ -57,6 +57,7 @@ page('Order', async (app) => {
           h('tr', {}, h('td', { colspan: 3 }, 'Items'), h('td', {}, money(order.subtotalCents))),
           h('tr', {}, h('td', { colspan: 3 }, `Delivery: ${order.shipping.name}`), h('td', {}, order.shipping.priceCents ? money(order.shipping.priceCents) : 'free')),
           h('tr', { class: 'total' }, h('td', { colspan: 3 }, 'Total'), h('td', {}, money(order.totalCents))),
+          order.refundedCents > 0 && h('tr', {}, h('td', { colspan: 3 }, 'Refunded'), h('td', {}, `−${money(order.refundedCents)}`)),
         ),
       ),
       h(
@@ -76,7 +77,13 @@ page('Order', async (app) => {
           h(
             'ol',
             { class: 'history' },
-            order.statusHistory.map((step) => h('li', {}, h('strong', {}, STATUS_LABELS[step.status] ?? step.status), ` · ${date(step.at)}`, step.note ? ` · ${step.note}` : '', !step.by ? ' · by the shop' : '')),
+            // An entry with the same status as the one before changed nothing but the money (a part
+            // refunded): it shows only its note, so it does not read as the status changing again.
+            order.statusHistory.map((step, i) =>
+              i > 0 && step.status === order.statusHistory[i - 1].status
+                ? h('li', {}, step.note ?? '', ` · ${date(step.at)}`)
+                : h('li', {}, h('strong', {}, STATUS_LABELS[step.status] ?? step.status), ` · ${date(step.at)}`, step.note ? ` · ${step.note}` : '', !step.by ? ' · by the shop' : ''),
+            ),
           ),
         ),
       ),

@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { page, requireRole } from '../layout.js';
-import { date, h, money, query, render, statusBadge } from '../ui.js';
+import { date, h, money, orderTotal, query, render, statusBadge } from '../ui.js';
 
 // /staff/customer?id=...: one customer's card: who, what they bought, recent orders, addresses.
 page('Customer', async (app) => {
@@ -55,7 +55,7 @@ page('Customer', async (app) => {
               'tbody',
               {},
               c.recentOrders.map((order) =>
-                h('tr', {}, h('td', {}, h('a', { href: `/order?id=${order.id}` }, order.number)), h('td', {}, date(order.createdAt)), h('td', {}, statusBadge(order.status)), h('td', {}, money(order.totalCents))),
+                h('tr', {}, h('td', {}, h('a', { href: `/order?id=${order.id}` }, order.number)), h('td', {}, date(order.createdAt)), h('td', {}, statusBadge(order.status)), h('td', {}, orderTotal(order))),
               ),
             ),
           ),
