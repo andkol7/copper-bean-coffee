@@ -35,6 +35,17 @@ export const MIGRATIONS = {
     await PaymentAccountCollection.createIndexes(); // the new { customer, provider } index
     return `${result.modifiedCount} payment accounts`;
   },
+
+  // 2026-11-30: a refund's reason for the customer moved from `note` (now for staff only) to
+  // `reason`. Refunds an admin made kept their reason in note; ones made in the Stripe Dashboard
+  // (no createdBy) keep their staff note.
+  'refund-reason': async () => {
+    const result = await TransactionCollection.updateMany(
+      { type: 'refund', createdBy: { $exists: true }, reason: { $exists: false }, note: { $type: 'string' } },
+      [{ $set: { reason: '$note' } }, { $unset: 'note' }],
+    );
+    return `${result.modifiedCount} refunds`;
+  },
 };
 
 export async function migrate() {

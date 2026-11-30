@@ -13,6 +13,9 @@ const MAX_OPEN_MS = 23 * 60 * 60_000;
 // An open page with less than this left is not handed out again: a new one is made instead.
 const REUSE_MARGIN_MS = 5 * 60_000;
 
+// The reason picked for a refund in the Stripe Dashboard -> the message the customer reads.
+const REFUND_REASON = { requested_by_customer: 'refundReasonRequested', duplicate: 'refundReasonDuplicate', fraudulent: 'refundReasonFraud' };
+
 // What Stripe calls a refund's status, in our words (the rest: still pending).
 const REFUND_STATUS = { succeeded: 'succeeded', failed: 'failed', canceled: 'failed' };
 
@@ -324,7 +327,8 @@ export class StripePayment extends Transaction {
     try {
       return await this.startRefund({
         amountCents: stripeRefund.amount,
-        note: settings.message('refundMadeInStripe'),
+        reason: REFUND_REASON[stripeRefund.reason] && settings.message(REFUND_REASON[stripeRefund.reason]), // none: "not given"
+        note: settings.message('refundMadeInStripe'), // for staff
         details: { refundId: stripeRefund.id },
         outside: true,
       });

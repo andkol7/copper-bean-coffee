@@ -43,7 +43,10 @@ const transactionSchema = new mongoose.Schema(
     // refunds at the same moment can never give back more than was paid.
     refundedCents: { type: Number, default: 0, min: 0 },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // empty when Stripe or the system did it
+    // For staff only, never shown to the customer: "Made in the Stripe Dashboard", "refund it"...
     note: { type: String, trim: true, maxlength: 500 },
+    // A refund: why, as the customer reads it (in the refund email and the order's history).
+    reason: { type: String, trim: true, maxlength: 300 },
   },
   { timestamps: true, minimize: false },
 );

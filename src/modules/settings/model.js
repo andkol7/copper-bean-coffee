@@ -110,6 +110,10 @@ const DEFAULTS = {
     refundNote: 'Refunded {amount}{reason}',
     refundNoReason: 'not given',
     refundMadeInStripe: 'Made in the Stripe Dashboard',
+    // The reason chosen for a refund in the Stripe Dashboard, as the customer reads it.
+    refundReasonRequested: 'requested by you',
+    refundReasonDuplicate: 'the payment was taken twice',
+    refundReasonFraud: 'the payment was not made by the card holder',
     paymentsNotSetUp: 'Card payments are not set up on this server',
     paymentProviderFailed: 'The payment service did not answer, please try again',
     returnUrlNotAllowed: 'The return address must be on this shop\'s website ({allowed})',

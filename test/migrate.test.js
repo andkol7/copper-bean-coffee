@@ -31,6 +31,7 @@ describe('npm run migrate', () => {
   // Payment accounts as the code before the rename saved them: `type`, and the old unique index.
   async function oldAccounts(customer) {
     const accounts = PaymentAccountCollection.collection;
+    await PaymentAccountCollection.init(); // Mongoose builds the new indexes in the background: let it finish first
     await accounts.dropIndexes();
     await accounts.createIndex({ customer: 1, type: 1 }, { unique: true });
     await accounts.insertMany([
@@ -50,7 +51,7 @@ describe('npm run migrate', () => {
     const byHand = await oldTransaction(manual);
     const refund = await oldTransaction(stripe, { type: 'refund', payment: byCard });
 
-    expect(await migrate()).to.deep.equal({ 'transaction-provider': '3 transactions', 'payment-account-provider': '2 payment accounts' });
+    expect(await migrate()).to.deep.equal({ 'transaction-provider': '3 transactions', 'payment-account-provider': '2 payment accounts', 'refund-reason': '0 refunds' });
 
     // Transactions load as their provider's class; a refund stays a plain Transaction.
     expect(await Transaction.findById(byCard)).to.be.instanceOf(StripePayment);
@@ -66,7 +67,7 @@ describe('npm run migrate', () => {
     const indexNames = (await PaymentAccountCollection.collection.indexes()).map((index) => index.name);
     expect(indexNames).to.include('customer_1_provider_1').and.not.include('customer_1_type_1');
 
-    expect(await migrate()).to.deep.equal({ 'transaction-provider': '0 transactions', 'payment-account-provider': '0 payment accounts' });
+    expect(await migrate()).to.deep.equal({ 'transaction-provider': '0 transactions', 'payment-account-provider': '0 payment accounts', 'refund-reason': '0 refunds' });
   });
 
   it('a payment whose provider has no class is an error when read, not a record that half works', async () => {

@@ -134,7 +134,7 @@ describe('refunds', () => {
     expect(await stock()).to.equal(18);
     const res = await refund({ paymentId: payment.id, reason: 'Changed their mind' });
     expect(res.status).to.equal(201);
-    expect(res.body).to.include({ type: 'refund', status: 'succeeded', amountCents: 3399, payment: payment.id, note: 'Changed their mind' });
+    expect(res.body).to.include({ type: 'refund', status: 'succeeded', amountCents: 3399, payment: payment.id, reason: 'Changed their mind' });
     expect(res.body.details.refundId).to.equal('re_test_1');
 
     const [asked] = stripe.issued;
@@ -263,6 +263,19 @@ describe('refunds', () => {
       expect(mailer.outbox).to.have.length(1);
     });
 
+    it("a Dashboard refund's reason reaches the customer in our words; the staff note does not", async () => {
+      stripe.issued.push({ id: 're_dashboard', payment_intent: 'pi_test_1', amount: 1000, currency: 'usd', status: 'succeeded', reason: 'duplicate', metadata: {} });
+      await sendEvent('charge.refunded', { id: 'ch_1', object: 'charge', payment_intent: 'pi_test_1' });
+      expect(mailer.outbox.at(-1).text).to.include(settings.message('refundReasonDuplicate'));
+      expect((await savedOrder()).statusHistory.at(-1).note).to.equal(`Refunded $10.00: ${settings.message('refundReasonDuplicate')}`);
+
+      // The order's money as each one sees it: staff get the note, the customer does not.
+      const list = (token) => request(app).get(`/api/v1/transactions?order=${payment.order}&type=refund`).set('Authorization', `Bearer ${token}`);
+      expect((await list(t.admin)).body.items[0]).to.include({ note: settings.message('refundMadeInStripe'), reason: settings.message('refundReasonDuplicate') });
+      const [own] = (await list(t.ann)).body.items;
+      expect(own).to.include({ reason: settings.message('refundReasonDuplicate') }).and.not.have.property('note');
+    });
+
     it('a refund that fails later frees the money and leaves the order as it was', async () => {
       stripe.refundStatus = 'pending';
       await refund({ paymentId: payment.id });
@@ -285,6 +298,9 @@ describe('refunds', () => {
       const saved = await savedOrder();
       expect(saved.status).to.equal('refunded');
       expect(saved.statusHistory.at(-1).by).to.equal(undefined); // nobody in the shop did it
+      // The customer reads no staff note: no reason picked in the Dashboard is "not given".
+      expect(recorded.reason).to.equal(undefined);
+      expect(mailer.outbox.at(-1).text).to.include(`Reason: ${settings.message('refundNoReason')}`).and.not.include(settings.message('refundMadeInStripe'));
 
       // charge.refunded again (Stripe sends it for every refund of the charge): nothing new.
       expect((await sendEvent('charge.refunded', { id: 'ch_1', object: 'charge', payment_intent: 'pi_test_1' })).body.outcome).to.equal('already');

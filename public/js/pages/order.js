@@ -217,8 +217,9 @@ function moneyPanel(transactions, redraw) {
 // "visa •••• 4242", "recorded by hand", plus the note (a refund's reason).
 function describe(tx) {
   const card = tx.details?.card;
-  const how = card ? `${card.brand} •••• ${card.last4}` : tx.type === 'payment' && !tx.details?.checkoutSessionId ? 'recorded by hand' : '';
-  return [how, tx.note, tx.details?.failure && `failed: ${tx.details.failure}`].filter(Boolean).join(' · ');
+  const how = card ? `${card.brand} •••• ${card.last4}` : tx.type === 'payment' && tx.provider === 'manual' ? 'recorded by hand' : '';
+  // reason: the refund's, for everyone; note: staff only (the server leaves it out for customers).
+  return [how, tx.reason, tx.note, tx.details?.failure && `failed: ${tx.details.failure}`].filter(Boolean).join(' · ');
 }
 
 // Admin: give money back from one payment, all of what is left or a part.

@@ -47,6 +47,11 @@ export class Transaction extends BaseModel {
     return filter;
   }
 
+  // Staff notes stay with the staff: customers get their transactions without them.
+  static listOptions(query, { actor } = {}) {
+    return actor?.isStaff ? {} : { select: '-note' };
+  }
+
   // A payment by its id, as its provider's class. 404 when there is none.
   static async findPayment(id) {
     return Transaction.findOne({ _id: id, type: 'payment' });
@@ -62,7 +67,7 @@ export class Transaction extends BaseModel {
     if (!actor) throw unauthorized();
     if (this.type !== 'payment' || this.status !== 'succeeded') throw conflict(settings.message('refundNotPossible'));
 
-    const refund = await this.startRefund({ amountCents: amountCents ?? this.amountCents - this.refundedCents, note: reason, createdBy: actor.id });
+    const refund = await this.startRefund({ amountCents: amountCents ?? this.amountCents - this.refundedCents, reason, createdBy: actor.id });
     let result;
     try {
       result = await this.sendRefund(refund);
@@ -83,10 +88,11 @@ export class Transaction extends BaseModel {
     throw conflict(settings.message('refundNotPossible'));
   }
 
-  // Reserves the amount on this payment and saves a pending refund for it. `outside`: the money
+  // Reserves the amount on this payment and saves a pending refund for it. reason: for the
+  // customer; note: for staff only. `outside`: the money
   // already went back elsewhere (a refund made in the Stripe Dashboard), so it is recorded even
   // when it does not fit. Used by refund() and by providers that hear of outside refunds.
-  async startRefund({ amountCents, note, createdBy, details = {}, outside = false }) {
+  async startRefund({ amountCents, reason, note, createdBy, details = {}, outside = false }) {
     if (!(amountCents > 0) || !(await this.#reserve(amountCents, { outside }))) {
       const fresh = await Transaction.findById(this.id);
       throw conflict(settings.message('refundTooLarge', { left: formatMoney(fresh.amountCents - fresh.refundedCents) }));
@@ -103,6 +109,7 @@ export class Transaction extends BaseModel {
         amountCents,
         currency: this.currency,
         createdBy,
+        reason,
         note,
         details,
       }).create();
@@ -124,7 +131,7 @@ export class Transaction extends BaseModel {
       return 'refund-failed';
     }
     const order = await Order.findById(refund.order);
-    await order.recordRefund({ amountCents: refund.amountCents, actor: refund.createdBy ? { id: refund.createdBy } : null, reason: refund.note });
+    await order.recordRefund({ amountCents: refund.amountCents, actor: refund.createdBy ? { id: refund.createdBy } : null, reason: refund.reason });
     return 'refunded';
   }
 
