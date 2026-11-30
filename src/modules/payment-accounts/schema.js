@@ -6,9 +6,9 @@ import { toJSONPlugin } from '../../db.js';
 // ---------- PaymentAccount ----------
 
 // stripe: cards through Stripe. manual: money an admin records by hand (a bank transfer, cash).
-export const PAYMENT_ACCOUNT_TYPES = ['stripe', 'manual'];
+export const PAYMENT_PROVIDERS = ['stripe', 'manual'];
 
-// A customer's account with one way of paying: one per customer and type. What the provider needs
+// A customer's account with one way of paying: one per customer and provider. What the provider needs
 // lives in `data`, in the provider's own shape, so the User knows nothing about Stripe:
 //   stripe: { stripeCustomerId: 'cus_...', cards: [{ id: 'pm_...', brand, last4, expMonth, expYear }] }
 //   manual: {}
@@ -16,13 +16,13 @@ export const PAYMENT_ACCOUNT_TYPES = ['stripe', 'manual'];
 const paymentAccountSchema = new mongoose.Schema(
   {
     customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    type: { type: String, enum: PAYMENT_ACCOUNT_TYPES, required: true },
+    provider: { type: String, enum: PAYMENT_PROVIDERS, required: true },
     data: { type: mongoose.Schema.Types.Mixed, default: {} },
   },
   { timestamps: true, minimize: false },
 );
 
-paymentAccountSchema.index({ customer: 1, type: 1 }, { unique: true });
+paymentAccountSchema.index({ customer: 1, provider: 1 }, { unique: true });
 
 paymentAccountSchema.plugin(toJSONPlugin);
 

@@ -1,6 +1,6 @@
 import { Order } from '../modules/orders/model.js';
 import { settings } from '../modules/settings/model.js';
-import { StripePayment } from '../modules/transactions/stripe-payment.js';
+import { StripePayment } from '../modules/transactions/index.js';
 
 // The periodic jobs: work that has to happen from time to time without anybody asking for it.
 // A job is only WHAT to do and how often; it does not know who runs it. Two things can:

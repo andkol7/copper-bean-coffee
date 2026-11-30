@@ -1,5 +1,5 @@
 import { BaseModel } from '../../lib/BaseModel.js';
-import { StripePayment } from '../transactions/stripe-payment.js';
+import { StripePayment } from '../transactions/index.js';
 import { StripeEventCollection } from './schema.js';
 
 const KEEP_DAYS = 30;

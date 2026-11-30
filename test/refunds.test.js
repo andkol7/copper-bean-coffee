@@ -21,7 +21,7 @@ import { settings } from '../src/modules/settings/model.js';
 import { ShippingMethodCollection } from '../src/modules/shipping/schema.js';
 import { ShippingMethod } from '../src/modules/shipping/model.js';
 import { StripeEventCollection } from '../src/modules/stripe-events/schema.js';
-import { StripePayment } from '../src/modules/transactions/stripe-payment.js';
+import { StripePayment } from '../src/modules/transactions/index.js';
 import { TransactionCollection } from '../src/modules/transactions/schema.js';
 import { UserCollection } from '../src/modules/users/schema.js';
 import { User } from '../src/modules/users/model.js';
@@ -326,7 +326,7 @@ describe('refunds', () => {
       expect(paid).to.include({ type: 'payment', status: 'succeeded', amountCents: 1949, note: 'Bank transfer' });
       expect(String(paid.createdBy)).to.equal(u.admin.id);
       const account = await PaymentAccountCollection.findById(paid.paymentAccount).lean();
-      expect(account).to.include({ type: 'manual' });
+      expect(account).to.include({ provider: 'manual' });
     });
 
     it('a manual payment is refunded without Stripe: recorded as done at once', async () => {

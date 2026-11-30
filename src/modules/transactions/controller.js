@@ -1,11 +1,5 @@
 import { BaseController } from '../../lib/BaseController.js';
-import { ManualPayment } from './manual-payment.js';
-import { Transaction } from './model.js';
-import { StripePayment } from './stripe-payment.js';
-
-// Every provider's class is imported here, so a payment read from the database always comes back
-// as its provider's class (Transaction.register).
-void ManualPayment;
+import { StripePayment, Transaction } from './index.js';
 
 // POST /api/v1/payments: a standard create, the Stripe work is in StripePayment.create.
 export const payments = new BaseController(StripePayment);

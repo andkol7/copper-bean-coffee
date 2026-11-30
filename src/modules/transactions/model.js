@@ -17,17 +17,23 @@ import { TransactionCollection } from './schema.js';
 export class Transaction extends BaseModel {
   static schema = TransactionCollection;
 
-  // provider -> class. Each provider's file registers its class when it is imported.
+  // provider -> class. Each provider's file registers its class when it is imported; index.js
+  // imports them all, which is why the rest of the code imports this module from index.js.
   static #providers = {};
   static register(Type) {
     Transaction.#providers[Type.provider] = Type;
   }
 
   // A payment read from the database comes back as its provider's class, so payment.refund()
-  // does the right thing whatever the provider. Refunds stay plain Transactions.
+  // does the right thing whatever the provider. Refunds stay plain Transactions. A payment whose
+  // provider has no class is an error at once, not a half-working record that fails later.
   static fromDoc(doc) {
     if (!doc) return null;
-    const Type = (doc.type === 'payment' && Transaction.#providers[doc.provider]) || Transaction;
+    let Type = Transaction;
+    if (doc.type === 'payment') {
+      Type = Transaction.#providers[doc.provider];
+      if (!Type) throw new Error(`Payment ${doc._id}: no class for provider "${doc.provider}" (import transactions from index.js; old data: npm run migrate)`);
+    }
     return Type === this ? super.fromDoc(doc) : Type.fromDoc(doc);
   }
 

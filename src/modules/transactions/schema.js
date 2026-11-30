@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { toJSONPlugin } from '../../db.js';
-import { PAYMENT_ACCOUNT_TYPES } from '../payment-accounts/schema.js';
+import { PAYMENT_PROVIDERS } from '../payment-accounts/schema.js';
 
 // How this module's data is stored in MongoDB. The record classes (model.js and one file per
 // provider) work on top of it.
@@ -21,8 +21,8 @@ const transactionSchema = new mongoose.Schema(
     customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     paymentAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentAccount', required: true },
     type: { type: String, enum: TRANSACTION_TYPES, required: true },
-    // Who moved the money, the same as the payment account's type. A refund has its payment's.
-    provider: { type: String, enum: PAYMENT_ACCOUNT_TYPES, required: true },
+    // Who moved the money, the same as the payment account's provider. A refund has its payment's.
+    provider: { type: String, enum: PAYMENT_PROVIDERS, required: true },
     status: { type: String, enum: TRANSACTION_STATUSES, default: 'pending' },
     amountCents: {
       type: Number,

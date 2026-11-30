@@ -119,7 +119,7 @@ describe('payments: Stripe Checkout', () => {
 
     // The customer now has a Stripe account here, with the Stripe customer behind it.
     const [account] = await PaymentAccountCollection.find().lean();
-    expect(account).to.include({ type: 'stripe' });
+    expect(account).to.include({ provider: 'stripe' });
     expect(String(account.customer)).to.equal(u.ann.id);
     expect(account.data).to.deep.equal({ stripeCustomerId: 'cus_test_1', cards: [] });
     expect(res.body.paymentAccount).to.equal(String(account._id));

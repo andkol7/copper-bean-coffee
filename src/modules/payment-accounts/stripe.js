@@ -4,11 +4,11 @@ import { PaymentAccount } from './model.js';
 // The customer on Stripe's side and the cards they saved there. data: { stripeCustomerId, cards: [...] }.
 // Card numbers never reach this server: Stripe keeps them, we keep ids and the last 4 digits.
 export class StripePaymentAccount extends PaymentAccount {
-  static type = 'stripe';
+  static provider = 'stripe';
 
   // The account, with a Customer on Stripe's side behind it (made once, on the first payment).
   static async forCustomer(user) {
-    const existing = await this.findOne({ customer: user.id, type: 'stripe' }, { required: false });
+    const existing = await this.findOne({ customer: user.id, provider: 'stripe' }, { required: false });
     if (existing?.data.stripeCustomerId) return existing;
 
     // The idempotency key makes a second, parallel call get the SAME Stripe customer back,

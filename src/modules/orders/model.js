@@ -132,7 +132,7 @@ export class Order extends BaseModel {
     // transaction, so the order's money is always in its transactions and can be refunded the same way.
     // (Imported here, not at the top: the transactions module imports this one.)
     if (status === 'paid') {
-      const { ManualPayment } = await import('../transactions/manual-payment.js');
+      const { ManualPayment } = await import('../transactions/index.js');
       await ManualPayment.record(this, { actor, note });
     }
     return this;

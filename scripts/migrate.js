@@ -13,14 +13,27 @@ export const MIGRATIONS = {
   // transactions take it from their payment account's type.
   'transaction-provider': async () => {
     let changed = 0;
-    for (const account of await PaymentAccountCollection.find({}, { type: 1 }).lean()) {
+    // (Read from the raw collection: the account's field is `provider` after the step below, `type` before.)
+    for (const account of await PaymentAccountCollection.collection.find({}).toArray()) {
       const result = await TransactionCollection.updateMany(
         { paymentAccount: account._id, provider: { $exists: false } },
-        { $set: { provider: account.type } },
+        { $set: { provider: account.provider ?? account.type } },
       );
       changed += result.modifiedCount;
     }
     return `${changed} transactions`;
+  },
+
+  // 2026-11-30: a payment account's `type` is now `provider`, the same word as on transactions.
+  // The old unique index { customer, type } goes first: with `type` gone from two accounts of one
+  // customer it would see two equal (empty) keys and refuse the change.
+  'payment-account-provider': async () => {
+    const accounts = PaymentAccountCollection.collection;
+    const indexes = await accounts.indexes().catch(() => []);
+    if (indexes.some((index) => index.name === 'customer_1_type_1')) await accounts.dropIndex('customer_1_type_1');
+    const result = await accounts.updateMany({ type: { $exists: true }, provider: { $exists: false } }, { $rename: { type: 'provider' } });
+    await PaymentAccountCollection.createIndexes(); // the new { customer, provider } index
+    return `${result.modifiedCount} payment accounts`;
   },
 };
 
