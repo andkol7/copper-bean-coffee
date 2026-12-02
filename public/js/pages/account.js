@@ -14,11 +14,72 @@ page('My account', async (app) => {
     // Staff work with all orders on their own pages; the account keeps the personal parts.
     session.isStaff
       ? notice(h('span', {}, `You are logged in as ${me.role}. Work pages: `, h('a', { href: '/staff/orders' }, 'orders'), ', ', h('a', { href: '/staff/customers' }, 'customers'), me.role === 'admin' ? [', ', h('a', { href: '/staff/team' }, 'staff'), ', ', h('a', { href: '/staff/emails' }, 'emails')] : '', '.'))
-      : h('section', { id: 'orders' }, h('h2', {}, 'My orders'), await ordersTable()),
+      : h('section', { id: 'orders' }, h('h2', {}, 'My orders'), await ordersTable(), guestOrdersHint(me)),
     h('section', { id: 'addresses' }, h('h2', {}, 'Delivery addresses'), await addressesBlock(me)),
+    h('section', { id: 'cards' }, h('h2', {}, 'Saved cards'), await cardsBlock()),
     h('section', { id: 'profile', class: 'two-columns' }, profileForm(me), passwordForm()),
   );
 });
+
+// Orders placed as a guest with this email join the account once the email is proven: by logging
+// in with an email code (a password alone does not prove the address is yours).
+function guestOrdersHint(me) {
+  if (me.emailVerifiedAt) return null;
+  return h('p', { class: 'muted small' }, 'Ordered as a guest with this email? Log in once with an email code, and those orders join your account.');
+}
+
+// Cards are saved on Stripe's payment page (the "save" tick); here they can be seen and removed.
+// The full number never reaches this shop: Stripe keeps it, we show the brand and last 4 digits.
+async function cardsBlock() {
+  const box = h('div');
+  const draw = async () => {
+    const { items } = await api('GET', '/cards');
+    if (items.length === 0) {
+      render(box, h('p', { class: 'muted' }, 'No saved cards. Tick "save" on the payment page to pay faster next time.'));
+      return;
+    }
+    render(
+      box,
+      h(
+        'table',
+        { class: 'table' },
+        h(
+          'tbody',
+          {},
+          items.map((card) =>
+            h(
+              'tr',
+              {},
+              h('td', {}, `${card.brand} •••• ${card.last4}`),
+              h('td', { class: 'muted' }, `expires ${String(card.expMonth).padStart(2, '0')}/${card.expYear}`),
+              h(
+                'td',
+                {},
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'link',
+                    onclick: () => {
+                      if (!confirm(`Remove the card ${card.brand} •••• ${card.last4}? Stripe will no longer offer it when you pay.`)) return;
+                      busy(box, async () => {
+                        await api('DELETE', `/cards/${card.id}`);
+                        await draw();
+                      });
+                    },
+                  },
+                  'Remove',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+  await draw();
+  return box;
+}
 
 async function ordersTable(pageNumber = 1) {
   const box = h('div');

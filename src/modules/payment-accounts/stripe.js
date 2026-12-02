@@ -1,4 +1,6 @@
+import { notFound, serviceUnavailable } from '../../lib/errors.js';
 import { stripeGateway } from '../../lib/stripe.js';
+import { settings } from '../settings/model.js';
 import { PaymentAccount } from './model.js';
 
 // The customer on Stripe's side and the cards they saved there. data: { stripeCustomerId, cards: [...] }.
@@ -34,6 +36,31 @@ export class StripePaymentAccount extends PaymentAccount {
       phone: address.phone,
       address: { line1: address.line1, line2: address.line2 ?? '', city: address.city, postal_code: address.postalCode, country: address.country },
     });
+  }
+
+  // GET /api/v1/cards: the user's saved cards, as the shop keeps them (brand, last 4, expiry).
+  // Nobody has any until they tick "save" on Stripe's payment page.
+  static async cardsOf(user) {
+    const account = await this.findOne({ customer: user.id, provider: 'stripe' }, { required: false });
+    return account?.data.cards ?? [];
+  }
+
+  // DELETE /api/v1/cards/:id: forgets a saved card here and on Stripe (detached from the customer,
+  // so Stripe's page stops offering it). A card Stripe no longer has is just forgotten here.
+  static async forgetCard(user, cardId) {
+    const account = await this.findOne({ customer: user.id, provider: 'stripe', 'data.cards.id': cardId }, { required: false });
+    if (!account) throw notFound('Card');
+    try {
+      await stripeGateway.get().paymentMethods.detach(cardId);
+    } catch (err) {
+      const gone = err.code === 'resource_missing' || /not attached/i.test(err.message ?? '');
+      if (!gone) {
+        if (err.status === 503) throw err; // ours: payments are not set up
+        console.error(`Stripe could not detach card ${cardId}: ${err.message}`);
+        throw serviceUnavailable(settings.message('paymentProviderFailed'));
+      }
+    }
+    await StripePaymentAccount.updateOne({ _id: account.id }, { $pull: { 'data.cards': { id: cardId } } });
   }
 
   // Adds a saved card to the account, once (atomic: two payments at once cannot add it twice).

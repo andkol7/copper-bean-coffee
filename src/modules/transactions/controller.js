@@ -1,8 +1,21 @@
 import { BaseController } from '../../lib/BaseController.js';
+import { unauthorized } from '../../lib/errors.js';
+import { ORDER_TOKEN_HEADER } from '../orders/controller.js';
+import { Order } from '../orders/model.js';
+import { settings } from '../settings/model.js';
 import { StripePayment, Transaction } from './index.js';
 
-// POST /api/v1/payments: a standard create, the Stripe work is in StripePayment.create.
-export const payments = new BaseController(StripePayment);
+// POST /api/v1/payments: the Stripe work is in StripePayment.create. A guest pays with the order's
+// guest token (the header the order page sends); a logged-in customer pays for their own order.
+class PaymentsController extends BaseController {
+  async create(req, res) {
+    const token = req.get(ORDER_TOKEN_HEADER);
+    const guestOrder = token ? await Order.findForGuest(req.valid.body.orderId, token) : null;
+    if (!guestOrder && !req.user) throw unauthorized(settings.message('authRequired'));
+    res.status(201).json(await new StripePayment(req.valid.body).create({ actor: req.user, guestOrder }));
+  }
+}
+export const payments = new PaymentsController(StripePayment);
 
 // GET /api/v1/transactions: an order's payments and refunds.
 export const transactions = new BaseController(Transaction);

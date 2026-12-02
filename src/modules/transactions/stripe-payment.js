@@ -30,22 +30,28 @@ export class StripePayment extends Transaction {
   static provider = 'stripe';
   static required = ['orderId'];
 
-  async create({ actor } = {}) {
-    if (!actor) throw unauthorized();
+  // actor: the logged-in user; guestOrder: the order of a guest link (the controller checked its token).
+  async create({ actor, guestOrder } = {}) {
+    if (!actor && !guestOrder) throw unauthorized();
     const { orderId, successUrl, cancelUrl } = this;
     for (const field of ['orderId', 'successUrl', 'cancelUrl']) delete this[field];
 
     StripePayment.returnUrl(successUrl); // a return address off the site is refused before anything else
     StripePayment.returnUrl(cancelUrl);
 
-    const order = await Order.findFor(orderId, actor); // somebody else's order is a 404
+    const order = guestOrder ?? (await Order.findFor(orderId, actor)); // somebody else's order is a 404
     if (order.status !== 'pending_payment') throw conflict(settings.message('notPayable'));
 
-    // The customer's Stripe account (made on their first payment). 503 when payments are not set up.
-    const customer = String(order.customer) === actor.id ? actor : await User.findById(order.customer);
-    let account;
+    // The customer's Stripe account (made on their first payment). A guest order has none: Stripe
+    // gets only the email, and no card can be saved. 503 when payments are not set up.
+    let account = null;
     try {
-      account = await StripePaymentAccount.forCustomer(customer);
+      if (order.customer) {
+        const customer = String(order.customer) === actor?.id ? actor : await User.findById(order.customer);
+        account = await StripePaymentAccount.forCustomer(customer);
+      } else {
+        stripeGateway.get();
+      }
     } catch (err) {
       throw StripePayment.#providerError(err, order);
     }
@@ -74,20 +80,20 @@ export class StripePayment extends Transaction {
     Object.assign(this, {
       order: order.id,
       customer: order.customer,
-      paymentAccount: account.id,
+      paymentAccount: account?.id,
       provider: StripePayment.provider,
       type: 'payment',
       status: 'pending',
       amountCents: order.totalCents,
       currency: order.currency,
       expiresAt,
-      createdBy: actor.id,
+      createdBy: actor?.id,
     });
     await super.create(); // first, so the payment page can carry this transaction's id
 
     let page;
     try {
-      await account.prefill(order.shippingAddress);
+      if (account) await account.prefill(order.shippingAddress);
       page = await this.#openPage({
         order,
         account,
@@ -125,7 +131,7 @@ export class StripePayment extends Transaction {
     if (!payment) return 'unknown'; // a page we did not make (e.g. `stripe trigger`): nothing to do
     if (session.payment_status !== 'paid') return 'not-paid-yet'; // a slower method: wait for async_payment_succeeded
 
-    const account = await StripePaymentAccount.findById(payment.paymentAccount);
+    const account = payment.paymentAccount ? await StripePaymentAccount.findById(payment.paymentAccount) : null; // none: a guest
     const details = await StripePayment.#paidWith(session.payment_intent, account);
     const amountRight = session.amount_total === payment.amountCents && session.currency === payment.currency;
 
@@ -255,13 +261,16 @@ export class StripePayment extends Transaction {
     return stripeGateway.get().checkout.sessions.create(
       {
         mode: 'payment',
-        customer: account.stripeCustomerId,
         line_items: StripePayment.#lineItems(order),
         client_reference_id: order.id,
         // Both point back to us: Stripe sends them with its events, and with the payment itself.
         metadata: ids,
         payment_intent_data: { metadata: ids },
-        saved_payment_method_options: { payment_method_save: 'enabled' },
+        // A customer: their Stripe customer, with their saved cards and the offer to save this one.
+        // A guest: only the email; Stripe keeps no customer for it.
+        ...(account
+          ? { customer: account.stripeCustomerId, saved_payment_method_options: { payment_method_save: 'enabled' } }
+          : { customer_email: order.guest?.email }),
         // Always in the order's currency (US dollars): no "pay in your own currency" offer, so the
         // amount Stripe reports and any refund are exactly the order's.
         adaptive_pricing: { enabled: false },
@@ -299,7 +308,7 @@ export class StripePayment extends Transaction {
       paymentMethodId: method?.id ?? null,
       methodType: method?.type ?? null, // card, link...
       card,
-      saved: Boolean(method?.customer) && method.customer === account.stripeCustomerId,
+      saved: Boolean(account && method?.customer) && method.customer === account.stripeCustomerId,
     };
   }
 

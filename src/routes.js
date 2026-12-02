@@ -3,6 +3,8 @@ import { addressCreate, addressUpdate } from './modules/addresses/schemas.js';
 import { customers } from './modules/customers/controller.js';
 import { customerListQuery } from './modules/customers/schemas.js';
 import { orders } from './modules/orders/controller.js';
+import { cards } from './modules/payment-accounts/controller.js';
+import { cardParams } from './modules/payment-accounts/schemas.js';
 import { orderCreate, orderListQuery, orderStatusChange } from './modules/orders/schemas.js';
 import { emailTemplates } from './modules/email-templates/controller.js';
 import { emailTemplateCreate, emailTemplateUpdate } from './modules/email-templates/schemas.js';
@@ -80,10 +82,10 @@ export const routes = [
   { method: 'patch', path: '/api/v1/shipping-methods/:id', auth: 'staff', validate: { body: shippingUpdate }, handler: shippingMethods.update },
   { method: 'delete', path: '/api/v1/shipping-methods/:id', auth: 'staff', handler: shippingMethods.remove },
 
-  // ---------- Orders (customers: their own; staff: all) ----------
-  { method: 'post', path: '/api/v1/orders', rateLimit: 'order', auth: 'user', validate: { body: orderCreate }, handler: orders.create },
+  // ---------- Orders (customers: their own; staff: all; a guest: by the guest link's token) ----------
+  { method: 'post', path: '/api/v1/orders', rateLimit: 'order', auth: 'optional', validate: { body: orderCreate }, handler: orders.create },
   { method: 'get', path: '/api/v1/orders', auth: 'user', validate: { query: orderListQuery }, handler: orders.list },
-  { method: 'get', path: '/api/v1/orders/:id', auth: 'user', handler: orders.get },
+  { method: 'get', path: '/api/v1/orders/:id', auth: 'optional', handler: orders.get },
   { method: 'patch', path: '/api/v1/orders/:id', auth: 'user', validate: { body: orderStatusChange }, handler: orders.update },
 
   // ---------- Customers (CRM, read only: users with the role customer, with their order stats) ----------
@@ -101,7 +103,9 @@ export const routes = [
   { method: 'delete', path: '/api/v1/email-templates/:key', auth: 'admin', handler: emailTemplates.remove },
 
   // ---------- Payments (Stripe) ----------
-  { method: 'post', path: '/api/v1/payments', auth: 'user', validate: { body: paymentCreate }, handler: payments.create },
+  { method: 'post', path: '/api/v1/payments', auth: 'optional', validate: { body: paymentCreate }, handler: payments.create },
+  { method: 'get', path: '/api/v1/cards', auth: 'user', handler: cards.myCards },
+  { method: 'delete', path: '/api/v1/cards/:id', auth: 'user', validate: { params: cardParams }, handler: cards.forgetCard },
   // Stripe's webhook: no login, proven by Stripe's signature instead (see lib/stripe.js).
   { method: 'post', path: '/api/v1/stripe/webhook', handler: stripeEvents.receive },
   { method: 'post', path: '/api/v1/refunds', auth: 'admin', validate: { body: refundCreate }, handler: refunds.create },

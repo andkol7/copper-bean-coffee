@@ -160,6 +160,12 @@ export class BaseModel {
     return deletedCount;
   }
 
+  // Applies a MongoDB update to every record matching the filter; returns how many changed.
+  static async updateMany(filter, update) {
+    const { modifiedCount } = await this.schema.updateMany(filter, update, { runValidators: true });
+    return modifiedCount;
+  }
+
   // Finds one record and applies a MongoDB update ($set, $inc...) in a single atomic step.
   // Atomic matters for counters: two parallel requests cannot both read "attempts: 4" and
   // both get a fifth try. upsert: true creates the record if nothing matches the filter.

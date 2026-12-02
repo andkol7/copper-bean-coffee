@@ -62,6 +62,8 @@ const DEFAULTS = {
   // not in the code.
   links: {
     order: '{appUrl}/order?id={orderId}',
+    // A guest order: the token is after # so it never reaches a server log or another site.
+    guestOrder: '{appUrl}/order?id={orderId}#token={token}',
     paymentSuccess: '{appUrl}/order?id={orderId}&payment=success',
     paymentCancelled: '{appUrl}/order?id={orderId}&payment=cancelled',
   },
@@ -94,6 +96,8 @@ const DEFAULTS = {
     statusChanged: 'The order was changed by somebody else, please reload it',
     orderExpired: 'Payment time ran out',
     addressLimit: 'You can keep up to {max} addresses, please delete one first',
+    orderAddressRequired: 'Choose one of your saved addresses (addressId)',
+    guestDetailsRequired: 'Without an account, send your email and the delivery address',
     templateInUse: 'The shop sends this email: change it or switch it off, but it cannot be deleted',
     templateMustStayActive: 'Logging in with an email code needs this email: it cannot be switched off',
     templateUnknownPlaceholders: 'Unknown placeholders: {unknown}. This email can use: {allowed}',

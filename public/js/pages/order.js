@@ -11,28 +11,36 @@ const ACTIONS = {
 };
 const ACTION_LABELS = { paid: 'Mark as paid', cancelled: 'Cancel the order', shipped: 'Mark as shipped', completed: 'Mark as completed' };
 
-// One order: /order?id=...
+// A guest order opens by its guest link: /order?id=...#token=... The token is after # so the
+// browser never sends it anywhere by itself; this page puts it in a header for our own API.
+const guestToken = new URLSearchParams(location.hash.slice(1)).get('token');
+const asGuest = guestToken ? { headers: { 'x-order-token': guestToken } } : {};
+const getOrder = (id) => api('GET', `/orders/${encodeURIComponent(id ?? '')}`, undefined, asGuest);
+
+// One order: /order?id=... (logged in) or /order?id=...#token=... (a guest)
 page('Order', async (app) => {
-  if (!requireLogin()) return;
+  if (!guestToken && !requireLogin()) return;
 
   const draw = async () => {
     let order;
     try {
-      order = await api('GET', `/orders/${encodeURIComponent(query('id') ?? '')}`);
+      order = await getOrder(query('id'));
     } catch (err) {
       if (err.status !== 404 && err.status !== 400) throw err;
       render(app, h('h1', {}, 'Order not found'), h('p', {}, h('a', { href: '/account' }, 'Back to my orders')));
       return;
     }
     // The order's money: payments and refunds (a customer gets their own, as with the order).
-    const { items: transactions } = await api('GET', `/transactions?order=${order.id}&limit=50`).catch(() => ({ items: [] }));
+    const { items: transactions } = session.get() ? await api('GET', `/transactions?order=${order.id}&limit=50`).catch(() => ({ items: [] })) : { items: [] };
     document.title = `${order.number} · Copper Bean Coffee`;
     const a = order.shippingAddress;
 
     render(
       app,
-      h('p', {}, session.isStaff ? h('a', { href: '/staff/orders' }, '← All orders') : h('a', { href: '/account' }, '← My orders')),
+      h('p', {}, session.isStaff ? h('a', { href: '/staff/orders' }, '← All orders') : session.get() ? h('a', { href: '/account' }, '← My orders') : h('a', { href: '/' }, '← Shop')),
       query('placed') && notice(`Thank you! Order ${order.number} is placed. Unpaid orders are cancelled after an hour.`, 'success'),
+      // A guest: this page is their only way back to the order, so say where the link is.
+      !session.get() && guestToken && notice('This order opens by its own link, which we also sent to your email. Create an account with the same email and log in with an email code once: your orders join it.'),
       // Back from the Stripe page. "success" only means the customer finished there: the order turns
       // paid when Stripe's webhook reaches the server, a moment later.
       query('payment') === 'success' && order.status === 'pending_payment' && notice('Thank you! Stripe is confirming the payment; this page will show it as paid in a moment.', 'success'),
@@ -82,7 +90,7 @@ page('Order', async (app) => {
             order.statusHistory.map((step, i) =>
               i > 0 && step.status === order.statusHistory[i - 1].status
                 ? h('li', {}, step.note ?? '', ` · ${date(step.at)}`)
-                : h('li', {}, h('strong', {}, STATUS_LABELS[step.status] ?? step.status), ` · ${date(step.at)}`, step.note ? ` · ${step.note}` : '', !step.by ? ' · by the shop' : ''),
+                : h('li', {}, h('strong', {}, STATUS_LABELS[step.status] ?? step.status), ` · ${date(step.at)}`, step.note ? ` · ${step.note}` : '', i > 0 && !step.by ? ' · by the shop' : ''),
             ),
           ),
         ),
@@ -102,9 +110,9 @@ page('Order', async (app) => {
     const started = Date.now();
     while (Date.now() - started < 10 * 60_000) {
       await new Promise((resolve) => setTimeout(resolve, Date.now() - started < 30_000 ? 2000 : 10_000));
-      const now = await api('GET', `/orders/${encodeURIComponent(query('id'))}`).catch(() => null);
+      const now = await getOrder(query('id')).catch(() => null);
       if (now && now.status !== 'pending_payment') {
-        history.replaceState(null, '', `/order?id=${now.id}`);
+        history.replaceState(null, '', `/order?id=${now.id}${location.hash}`);
         await draw();
         return;
       }
@@ -116,7 +124,8 @@ page('Order', async (app) => {
 // "Pay by card" for the customer's own unpaid order: the server opens a Stripe payment page and the
 // browser goes there. The card is typed on Stripe's page, never on ours.
 function payButton(order) {
-  if (order.status !== 'pending_payment' || String(order.customer) !== session.user?.id) return null;
+  const mine = guestToken || String(order.customer) === session.user?.id;
+  if (order.status !== 'pending_payment' || !mine) return null;
   const form = h(
     'form',
     {
@@ -125,8 +134,8 @@ function payButton(order) {
         event.preventDefault();
         busy(form, async () => {
           // The website says where Stripe should send the customer back: this same page.
-          const back = (result) => `${location.origin}/order?id=${order.id}&payment=${result}`;
-          const payment = await api('POST', '/payments', { orderId: order.id, successUrl: back('success'), cancelUrl: back('cancelled') });
+          const back = (result) => `${location.origin}/order?id=${order.id}&payment=${result}${location.hash}`;
+          const payment = await api('POST', '/payments', { orderId: order.id, successUrl: back('success'), cancelUrl: back('cancelled') }, asGuest);
           location.href = payment.details.checkoutUrl;
         });
       },

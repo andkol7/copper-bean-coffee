@@ -42,10 +42,10 @@ const check = (name, ok, extra = '') => {
 };
 const section = (name) => console.log(`\n${name}`);
 
-async function call(method, path, { token, body } = {}) {
+async function call(method, path, { token, body, headers = {} } = {}) {
   const res = await fetch(BASE + path, {
     method,
-    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -102,7 +102,7 @@ try {
   section('System');
   await expectStatus('server is up', 200, 'GET', '/health');
   const spec = await expectStatus('API description', 200, 'GET', '/docs/openapi.json');
-  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 42);
+  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 44);
   const nope = await expectStatus('unknown route, JSON error', 404, 'GET', '/api/v1/nothing');
   check('error shape { error: { code, message } }', nope.body?.error?.code === 'not_found');
 
@@ -196,6 +196,21 @@ try {
   check('history has the cancel', cancelled.body?.statusHistory?.at(-1)?.status === 'cancelled');
   const grinderNow = (await call('GET', '/api/v1/products/hand-burr-grinder')).body;
   check('the grinder went back on the shelf (12 - 2 + 1 = 11)', grinderNow.stock === 11);
+
+  // ---------- Guest orders and saved cards ----------
+  section('Guest orders and saved cards');
+  const tea = products.body.items.find((p) => p.category === 'tea' && p.stock > 0);
+  const guestAddress = { name: 'Gina Guest', phone: '+380 67 765 43 21', line1: '5 Sadova St', city: 'Lviv', postalCode: '79000', country: 'UA' };
+  const guest = (await expectStatus('a guest orders with email and address', 201, 'POST', '/api/v1/orders', { body: { items: [{ product: tea.id, quantity: 1 }], email: 'gina@guest.test', address: guestAddress, shippingMethodId: standard.id } })).body;
+  check('the answer carries the guest token, no customer', typeof guest?.guestToken === 'string' && !guest.customer && guest.guest?.email === 'gina@guest.test');
+  await expectStatus('the guest link opens it', 200, 'GET', `/api/v1/orders/${guest.id}`, { headers: { 'x-order-token': guest.guestToken } });
+  await expectStatus('a wrong token', 404, 'GET', `/api/v1/orders/${guest.id}`, { headers: { 'x-order-token': 'wrong' } });
+  await expectStatus('no token, no login', 401, 'GET', `/api/v1/orders/${guest.id}`);
+  await expectStatus('a guest with a saved address id', 401, 'POST', '/api/v1/orders', { body: { items: [{ product: tea.id, quantity: 1 }], addressId: home.id, shippingMethodId: standard.id } });
+  const cards = await expectStatus('my saved cards', 200, 'GET', '/api/v1/cards', { token: demo.accessToken });
+  check('none saved yet', Array.isArray(cards.body?.items) && cards.body.items.length === 0);
+  await expectStatus('forget a card I do not have', 404, 'DELETE', '/api/v1/cards/pm_unknown', { token: demo.accessToken });
+  await expectStatus('cards need a login', 401, 'GET', '/api/v1/cards');
 
   // ---------- Staff ----------
   section('Staff');

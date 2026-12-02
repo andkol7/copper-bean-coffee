@@ -5,6 +5,7 @@ import { PasswordFailure } from './password-failure.js';
 import { SessionCollection } from './schema.js';
 import { BaseModel } from '../../lib/BaseModel.js';
 import { tooManyRequests, unauthorized } from '../../lib/errors.js';
+import { Order } from '../orders/model.js';
 import { Otp } from '../otp/model.js';
 import { settings } from '../settings/model.js';
 import { normalizeEmail, User } from '../users/model.js';
@@ -40,6 +41,7 @@ export class Session extends BaseModel {
     else if (code) await this.#checkCode(email, code);
     else if (password) await this.#checkPassword(email, password);
     if (!this.#user) throw unauthorized(settings.message('loginFailed'));
+    if (!refreshToken) await this.#joinGuestOrders({ byCode: Boolean(code) });
 
     this.#refreshToken = randomBytes(32).toString('base64url');
     this.user = this.#user.id;
@@ -55,6 +57,21 @@ export class Session extends BaseModel {
     });
 
     return { accessToken: this.#accessToken, refreshToken: this.#refreshToken, user: this.#user };
+  }
+
+  // Orders placed as a guest with this email join the account, but only once the user has proven
+  // the email is theirs by logging in with an email code: anyone can register with any address
+  // and a password, and must not get somebody else's orders (with their address) that way.
+  // A failure here never blocks the login: the orders join at the next one.
+  async #joinGuestOrders({ byCode }) {
+    try {
+      if (byCode && !this.#user.emailVerifiedAt) {
+        this.#user = await User.updateOne({ _id: this.#user.id }, { $set: { emailVerifiedAt: new Date() } });
+      }
+      if (this.#user.emailVerifiedAt) await Order.claimGuestOrders(this.#user);
+    } catch (err) {
+      console.error(`Guest orders of user ${this.#user.id} were not joined: ${err.message}`);
+    }
   }
 
   async #checkPassword(email, password) {

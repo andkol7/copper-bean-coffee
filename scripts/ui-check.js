@@ -364,6 +364,28 @@ try {
   check('?next=//evil.example is ignored: stays on this site', page.url().startsWith(BASE + '/account'));
   await waitText('Hello, <img');
   check('a name with HTML in it is shown as text, not run', (await page.$('main img')) === null);
+
+  // ---------- Saved cards, guest checkout ----------
+  section('Saved cards and guest checkout');
+  check('the account has a Saved cards section, empty until a card is saved on Stripe', (await text()).includes('Saved cards') && (await text()).includes('No saved cards'));
+  await page.evaluate(() => localStorage.removeItem('cb.session'));
+  await go('/product?slug=earl-grey');
+  await page.click('form.buy button[type=submit]');
+  await go('/cart');
+  await page.waitForSelector('input[name=email]');
+  check('a guest gets the order form with email and address, not "log in first"', (await text()).includes('Order as a guest'));
+  await page.type('input[name=email]', 'gina@guest.test');
+  await page.type('input[name=name]', 'Gina Guest');
+  await page.type('input[name=phone]', '+380 67 765 43 21');
+  await page.type('input[name=line1]', '5 Sadova St');
+  await page.type('input[name=city]', 'Lviv');
+  await page.type('input[name=postalCode]', '79000');
+  await page.waitForSelector('select[name=shippingMethodId] option[value]:not([value=""])');
+  await submitAndNavigate('form.panel button[type=submit]');
+  await waitText('is placed');
+  check('the order opens by its guest link (token after #), with Pay by card', page.url().includes('#token=') && (await text()).includes('Pay by card') && (await text()).includes('opens by its own link'));
+  await page.reload({ waitUntil: 'networkidle0' });
+  check('the link keeps working after a reload, with no login', (await text()).includes('Gina Guest') && !page.url().includes('/login'));
 } catch (err) {
   failed++;
   console.log(`\n  ✘ the run stopped: ${err.message.split('\n')[0]}`);

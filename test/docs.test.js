@@ -31,7 +31,7 @@ describe('API docs (OpenAPI + Swagger UI)', () => {
     expect(body).to.not.have.property('$schema');
 
     const order = op('post', '/api/v1/orders').requestBody.content['application/json'].schema;
-    expect(order.properties).to.have.all.keys('items', 'addressId', 'shippingMethodId', 'note');
+    expect(order.properties).to.have.all.keys('items', 'addressId', 'email', 'address', 'shippingMethodId', 'note'); // addressId logged in, email + address as a guest
     expect(order.properties).to.not.have.any.keys('totalCents', 'status', 'customer'); // the server decides those
 
     const login = op('post', '/api/v1/auth/sessions').requestBody.content['application/json'].schema;

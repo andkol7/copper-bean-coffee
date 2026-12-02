@@ -46,9 +46,9 @@ export const SUMMARIES = {
   'PATCH /api/v1/shipping-methods/:id': 'Change a shipping method (staff)',
   'DELETE /api/v1/shipping-methods/:id': 'Stop offering a shipping method (staff)',
 
-  'POST /api/v1/orders': 'Place an order: prices come from the database, stock is reserved',
+  'POST /api/v1/orders': 'Place an order: prices come from the database, stock is reserved. Logged in: addressId; a guest: email and address, and the answer has guestToken',
   'GET /api/v1/orders': 'Orders: customers see their own, staff see all',
-  'GET /api/v1/orders/:id': 'One order',
+  'GET /api/v1/orders/:id': 'One order: your own, any for staff, or a guest order with its token in the X-Order-Token header',
   'PATCH /api/v1/orders/:id': 'Change the status: customers cancel unpaid orders, staff move them along',
 
   'GET /api/v1/customers': 'Customers with order stats (staff)',
@@ -60,8 +60,10 @@ export const SUMMARIES = {
   'PATCH /api/v1/email-templates/:key': "Change a template's subject, text or switch it off (admin)",
   'DELETE /api/v1/email-templates/:key': "Delete a template of your own; the shop's own cannot be deleted (admin)",
 
-  'POST /api/v1/payments': 'Start paying for an order by card: answers with the Stripe payment page to send the customer to',
+  'POST /api/v1/payments': 'Start paying for an order by card: answers with the Stripe payment page to send the customer to (a guest sends X-Order-Token)',
   'POST /api/v1/stripe/webhook': "Stripe's events (payments, expired pages, refunds); only accepted with Stripe's signature",
+  'GET /api/v1/cards': 'Your saved cards (saved on the Stripe payment page): brand, last 4 digits, expiry',
+  'DELETE /api/v1/cards/:id': 'Forget a saved card, here and on Stripe',
   'POST /api/v1/refunds': 'Give money back from a payment, all or part (admin); by card through Stripe, a manual payment is only recorded',
   'GET /api/v1/transactions': 'Payments and refunds of an order (?order=id): customers see their own',
 
@@ -138,7 +140,7 @@ function operation(route) {
   const ok = { post: ['201', 'Created'], delete: ['204', 'Done, no content'] }[method] ?? ['200', 'OK'];
   op.responses = { [ok[0]]: { description: ok[1] } };
   if (validate.body || validate.query || parameters.length) op.responses['400'] = errorRef('The request is not valid; `details` says which field');
-  if (auth && auth !== 'optional') op.responses['401'] = errorRef('No token, or it has expired');
+  if (auth) op.responses['401'] = errorRef(auth === 'optional' ? 'A token was sent, but it is not valid (or a login is needed for this request)' : 'No token, or it has expired');
   if (auth && auth !== 'user' && auth !== 'optional') op.responses['403'] = errorRef(`Only for ${auth}`);
   if (path.includes(':')) op.responses['404'] = errorRef('Not found (or not yours)');
   if (method === 'post' || method === 'patch') op.responses['409'] = errorRef('Conflicts with the current state, e.g. a taken email or not enough stock');

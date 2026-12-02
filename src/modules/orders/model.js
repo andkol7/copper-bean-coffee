@@ -1,6 +1,8 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { config } from '../../config.js';
 import { OrderCollection } from './schema.js';
 import { BaseModel } from '../../lib/BaseModel.js';
-import { badRequest, conflict, forbidden, unauthorized } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, unauthorized } from '../../lib/errors.js';
 import { formatMoney } from '../../lib/template.js';
 import { Address } from '../addresses/model.js';
 import { Counter } from '../counters/model.js';
@@ -8,7 +10,7 @@ import { EmailTemplate } from '../email-templates/model.js';
 import { Product } from '../products/model.js';
 import { settings } from '../settings/model.js';
 import { ShippingMethod } from '../shipping/model.js';
-import { User } from '../users/model.js';
+import { normalizeEmail, User } from '../users/model.js';
 
 // The state machine: from which status to which, and which roles may do it.
 //   pending_payment -> paid       Stripe (the webhook), or an admin by hand (recorded as a manual payment)
@@ -24,25 +26,37 @@ const TRANSITIONS = {
   completed: { refunded: [] },
 };
 
-// An order. Customers place and cancel their own; staff see all and move them along.
+// An order. Customers place and cancel their own; staff see all and move them along. A guest
+// (no account) orders with an email and a typed address, and opens the order with a guest link.
 //   POST  /api/v1/orders       { items: [{ product, quantity }], addressId, shippingMethodId, note? }
+//                              guest: { items, email, address: { name, phone, line1, ... }, shippingMethodId }
 //   PATCH /api/v1/orders/:id   { status, note? }
 // The client never sends a price or a total: they are worked out here from the database.
 export class Order extends BaseModel {
   static schema = OrderCollection;
-  static required = ['items', 'addressId', 'shippingMethodId'];
+  static required = ['items', 'shippingMethodId'];
 
   // ---------- Placing an order ----------
 
+  // actor: the logged-in customer, or nobody for a guest. A guest's answer carries guestToken once,
+  // for the page to open the order (the same link goes out in the emails).
   async create({ actor } = {}) {
-    if (!actor) throw unauthorized();
-
     // What the client sent. None of it is stored as it is: the stored items, shipping and address
     // are copies made below.
-    const { items: wanted, addressId, shippingMethodId } = this;
-    for (const field of ['items', 'addressId', 'shippingMethodId']) delete this[field];
+    const { items: wanted, addressId, shippingMethodId, email, address: typed } = this;
+    for (const field of ['items', 'addressId', 'shippingMethodId', 'email', 'address']) delete this[field];
 
-    const address = await Address.findOwn(addressId, actor); // 404 for somebody else's address
+    // Where it goes: one of the customer's saved addresses, or the one a guest typed.
+    let address;
+    if (actor) {
+      if (!addressId) throw badRequest(settings.message('orderAddressRequired'));
+      address = await Address.findOwn(addressId, actor); // 404 for somebody else's address
+    } else {
+      if (addressId) throw unauthorized(settings.message('authRequired')); // a saved address needs its owner
+      if (!email || !typed) throw badRequest(settings.message('guestDetailsRequired'));
+      address = typed;
+      this.guest = { email: normalizeEmail(email), name: typed.name };
+    }
     const method = await ShippingMethod.findOne({ _id: shippingMethodId, active: true }, { required: false });
     if (!method) throw badRequest(settings.message('shippingUnavailable'));
     if (!method.servesCountry(address.country)) {
@@ -56,7 +70,7 @@ export class Order extends BaseModel {
       const subtotalCents = lines.reduce((sum, line) => sum + line.unitPriceCents * line.quantity, 0);
       const shippingCents = method.costFor(subtotalCents);
 
-      this.customer = actor.id;
+      this.customer = actor?.id;
       this.items = lines;
       this.subtotalCents = subtotalCents;
       this.shipping = { method: method.id, name: method.name, priceCents: shippingCents };
@@ -71,7 +85,7 @@ export class Order extends BaseModel {
       };
       this.totalCents = subtotalCents + shippingCents;
       this.status = 'pending_payment';
-      this.statusHistory = [{ status: 'pending_payment', at: new Date(), by: actor.id }];
+      this.statusHistory = [{ status: 'pending_payment', at: new Date(), by: actor?.id }];
       this.payBy = new Date(Date.now() + settings.orders.unpaidExpireMinutes * 60_000);
 
       // The number comes last, once the order is certain to go through, so a refused order
@@ -83,8 +97,8 @@ export class Order extends BaseModel {
       await Order.#releaseStock(lines);
       throw err;
     }
-    await this.#notify('order.created', { customer: actor, payWithinMinutes: settings.orders.unpaidExpireMinutes });
-    return this;
+    await this.#notify('order.created', { payWithinMinutes: settings.orders.unpaidExpireMinutes });
+    return actor ? this : { ...this.toJSON(), guestToken: Order.guestToken(this.id) };
   }
 
   // Takes the stock of every item, or none of it. Returns the order lines.
@@ -172,9 +186,10 @@ export class Order extends BaseModel {
 
   // Sends one of the order emails (templates in modules/email-templates). An email that cannot be
   // sent never undoes or breaks the order: the order is the real thing, the email only reports on it.
-  async #notify(key, { customer, ...extra } = {}) {
+  async #notify(key, extra = {}) {
     try {
-      const to = customer ?? (await User.findById(this.customer, { required: false }));
+      // The account's email, or the guest's while the order has no account.
+      const to = this.customer ? await User.findById(this.customer, { required: false }) : this.guest;
       if (!to || to.deletedAt) return; // a wiped account has no address to write to
       await EmailTemplate.send(key, { to: to.email, vars: { name: to.name, ...this.#emailVars(), ...extra } });
     } catch (err) {
@@ -193,7 +208,8 @@ export class Order extends BaseModel {
       shippingPrice: this.shipping.priceCents ? formatMoney(this.shipping.priceCents) : 'free',
       total: formatMoney(this.totalCents),
       address: [a.name, a.line1, a.line2, `${a.postalCode} ${a.city}, ${a.country}`, a.phone].filter(Boolean).join('\n'),
-      orderUrl: settings.link('order', { orderId: this.id }),
+      // A guest has no login: their link carries the order's guest token.
+      orderUrl: this.customer ? settings.link('order', { orderId: this.id }) : settings.link('guestOrder', { orderId: this.id, token: Order.guestToken(this.id) }),
     };
   }
 
@@ -282,5 +298,34 @@ export class Order extends BaseModel {
 
   static async findFor(id, actor) {
     return actor.isStaff ? this.findById(id) : this.findOne({ _id: id, customer: actor.id });
+  }
+
+  // ---------- Guests ----------
+
+  // The key to one order for somebody without an account: a signature of the order id with the
+  // server's secret (HMAC). Nothing to store, the same in every email, and impossible to make up
+  // without the secret. Whoever has the link sees the order, as with any "view your order" email link.
+  static guestToken(orderId) {
+    return createHmac('sha256', config.JWT_SECRET).update(`guest-order:${orderId}`).digest('base64url');
+  }
+
+  // One order by its guest link. A wrong token is a 404, the same as an order that does not exist.
+  static async findForGuest(id, token) {
+    const expected = /^[0-9a-f]{24}$/i.test(id ?? '') ? Buffer.from(Order.guestToken(id)) : null;
+    const given = Buffer.from(String(token ?? ''));
+    if (!expected || given.length !== expected.length || !timingSafeEqual(given, expected)) throw notFound('Order');
+    return this.findById(id);
+  }
+
+  // A user has proven this email is theirs (see Session): their guest orders join their account,
+  // with the payments of those orders. Returns how many orders joined.
+  static async claimGuestOrders(user) {
+    const { items } = await Order.list({ customer: null, 'guest.email': user.email }, { limit: 100, select: { _id: 1 } });
+    if (items.length === 0) return 0;
+    const ids = items.map((order) => order.id);
+    await Order.updateMany({ _id: { $in: ids }, customer: null }, { $set: { customer: user.id } });
+    const { Transaction } = await import('../transactions/index.js'); // (transactions imports this module)
+    await Transaction.updateMany({ order: { $in: ids }, customer: null }, { $set: { customer: user.id } });
+    return ids.length;
   }
 }

@@ -44,13 +44,15 @@ export class ApiError extends Error {
 }
 
 // api('GET', '/products?q=colombia') or api('POST', '/orders', { ... }). Returns the parsed answer.
-export async function api(method, path, body) {
+// headers: extra ones, e.g. a guest order's token.
+export async function api(method, path, body, { headers = {} } = {}) {
   const send = () =>
     fetch(`/api/v1${path}`, {
       method,
       headers: {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         ...(session.get()?.accessToken ? { authorization: `Bearer ${session.get().accessToken}` } : {}),
+        ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });

@@ -18,8 +18,10 @@ export const TRANSACTION_STATUSES = ['pending', 'succeeded', 'failed', 'expired'
 const transactionSchema = new mongoose.Schema(
   {
     order: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true },
-    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    paymentAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentAccount', required: true },
+    // Both empty for a guest's payment: a guest has no account. The customer is filled in when the
+    // guest's orders join their account (Order.claimGuestOrders).
+    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    paymentAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentAccount' },
     type: { type: String, enum: TRANSACTION_TYPES, required: true },
     // Who moved the money, the same as the payment account's provider. A refund has its payment's.
     provider: { type: String, enum: PAYMENT_PROVIDERS, required: true },

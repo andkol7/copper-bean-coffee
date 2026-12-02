@@ -24,6 +24,9 @@ const userSchema = new mongoose.Schema(
     // Set when an account with history (orders) was deleted: the record stays so its orders keep
     // their customer, but the personal data is wiped and nobody can log in to it (see User.delete).
     deletedAt: { type: Date, default: null },
+    // When the user first proved this email is theirs (logged in with an email code). Registering
+    // with a password does not prove it, so guest orders are joined to the account only after this.
+    emailVerifiedAt: { type: Date },
   },
   { timestamps: true },
 );
