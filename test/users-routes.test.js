@@ -57,7 +57,7 @@ describe('users routes', () => {
     it('409 for an email that is taken, in any letter case', async () => {
       const res = await register({ ...body, email: 'ANN@example.com' });
       expect(res.status).to.equal(409);
-      expect(res.body.error.code).to.equal('duplicate');
+      expect(res.body.error.message).to.include('a code sent to the email'); // the way in, password or not
     });
 
     it('400 for a bad email, a short password or a missing name', async () => {

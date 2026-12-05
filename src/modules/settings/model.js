@@ -102,7 +102,7 @@ const DEFAULTS = {
     noteNotYours: 'Only the author of a note (or an admin) may change or delete it',
     orderAddressRequired: 'Choose one of your saved addresses (addressId)',
     guestDetailsRequired: 'Without an account, send your email and the delivery address',
-    guestAccountExists: 'Orders were already placed with this email. Log in with a code sent to it: your account opens with those orders.',
+    emailTaken: 'This email already has an account. Log in with your password, or with a code sent to the email.',
     templateInUse: 'The shop sends this email: change it or switch it off, but it cannot be deleted',
     templateMustStayActive: 'Logging in with an email code needs this email: it cannot be switched off',
     templateUnknownPlaceholders: 'Unknown placeholders: {unknown}. This email can use: {allowed}',

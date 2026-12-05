@@ -174,7 +174,7 @@ describe('guest orders', () => {
       await guestOrder();
       const res = await request(app).post('/api/v1/users').send({ email: GUEST, name: 'Somebody', password: PASSWORD });
       expect(res.status).to.equal(409);
-      expect(res.body.error.message).to.include('Log in with a code');
+      expect(res.body.error.message).to.include('a code sent to the email');
       expect((await login({ email: GUEST, password: PASSWORD })).status).to.equal(401); // a guest has no password
     });
 

@@ -26,11 +26,13 @@ export class User extends BaseModel {
     return STAFF_ROLES.includes(this.role);
   }
 
-  // An email a guest ordered with is taken by that guest. Registering with a password proves
-  // nothing about the email, so it must not open the guest's orders and addresses: the person logs
-  // in with an email code instead, which turns the guest into their account.
+  // A taken email gets one answer, whoever has it: an account with a password, one without (a
+  // former guest), or a guest. The way in is the same for all: a password, or a code sent to the
+  // email (which also works as "forgot my password"). Registering never takes over a guest: a
+  // password proves nothing about the email, and the guest's orders and addresses are behind it.
+  // (The unique index stays the real guard: two registrations at the same moment get the plain 409.)
   async create(options) {
-    if ((await User.findByEmail(this.email))?.guest) throw conflict(settings.message('guestAccountExists'));
+    if (await User.findByEmail(this.email)) throw conflict(settings.message('emailTaken'));
     this.passwordHash = await hashPassword(this.password);
     delete this.password;
     return super.create(options);
