@@ -5,6 +5,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { hashPassword, verifyPassword } from '../../lib/password.js';
 import { escapeRegex } from '../../lib/validation.js';
 import { Address } from '../addresses/model.js';
+import { Message } from '../messages/index.js';
 import { Note } from '../notes/model.js';
 import { Order } from '../orders/model.js';
 import { Session } from '../sessions/model.js';
@@ -81,6 +82,7 @@ export class User extends BaseModel {
     await Session.endAllFor(this.id);
     await Address.deleteMany({ user: this.id });
     await Note.forgetCustomer(this.id); // what staff wrote about the person goes with the person
+    await Message.forgetCustomer(this.id); // and the conversation with them
 
     if (!(await this.hasHistory())) return super.delete(options);
 

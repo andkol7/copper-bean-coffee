@@ -57,6 +57,14 @@ export const SYSTEM_TEMPLATES = {
     subject: 'Order {number} is cancelled',
     text: 'Hi {name},\n\nOrder {number} is cancelled: {reason}.\n\nNothing will be charged, and the items are back on sale. If this is a mistake, you are welcome to order again.\n\nYour order: {orderUrl}',
   },
+  'message.new': {
+    description: 'Sent with every message the shop writes to a customer (staff or the assistant)',
+    variables: { name: "the customer's name", author: 'who wrote it', text: 'the whole message', about: 'the order it is about, or empty', replyUrl: 'where to read and answer it' },
+    subject: 'A message from Copper Bean Coffee',
+    text:
+      'Hi {name},\n\n{author} wrote to you. {about}\n\n{text}\n\n' +
+      'To answer, open your messages: {replyUrl}\nIf you ordered without an account, log in there with a code sent to this email.',
+  },
   'order.refunded': {
     description: 'Sent when money for an order is given back, all of it or a part',
     variables: { ...ORDER_VARIABLES, amount: 'the money given back now', refundedTotal: 'all the money given back for this order so far', reason: 'why' },

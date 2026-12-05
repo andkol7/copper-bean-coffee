@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { escapeRegex } from '../../lib/validation.js';
 import { Address } from '../addresses/model.js';
+import { Message } from '../messages/index.js';
 import { Note } from '../notes/model.js';
 import { OrderCollection, PAID_STATUSES, SPENT_STATUSES } from '../orders/schema.js';
 import { Order } from '../orders/model.js';
@@ -112,10 +113,10 @@ export class Customer extends User {
 
   // Newest first: each status change of each of their orders (placed, paid, shipped, refunded...,
   // with its note) and the staff notes. Who did it: the customer, a named staff member, or the shop
-  // itself (Stripe's webhook, an expired order). Messages join here when the messages module comes.
+  // itself (Stripe's webhook, an expired order). And the messages of their conversation.
   static async #timeline(customerId) {
     const limit = settings.customers.timelineEvents;
-    const [steps, notes] = await Promise.all([
+    const [steps, notes, messages] = await Promise.all([
       Order.aggregate([
         { $match: { customer: customerId } },
         { $unwind: '$statusHistory' },
@@ -124,6 +125,7 @@ export class Customer extends User {
         { $project: { _id: 0, order: '$_id', number: 1, step: '$statusHistory' } },
       ]),
       Note.list({ customer: customerId }, { limit, sort: { createdAt: -1, _id: -1 } }),
+      Message.list({ customer: customerId }, { limit }),
     ]);
 
     // The names of the staff in those steps, in one query.
@@ -135,6 +137,7 @@ export class Customer extends User {
     return [
       ...steps.map(({ order, number, step }) => ({ type: 'order', at: step.at, order: String(order), number, status: step.status, note: step.note ?? null, ...who(step.by) })),
       ...notes.items.map((note) => ({ type: 'note', at: note.createdAt, note: note.text, pinned: note.pinned, by: 'staff', byName: note.authorName })),
+      ...messages.items.map((m) => ({ type: 'message', at: m.createdAt, text: m.text, conversation: String(m.conversation), by: m.author.type, byName: m.author.name })),
     ]
       .sort((a, b) => new Date(b.at) - new Date(a.at))
       .slice(0, limit);

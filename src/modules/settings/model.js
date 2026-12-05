@@ -30,6 +30,7 @@ const DEFAULTS = {
     otp: { windowMinutes: 60, max: 5 },
     register: { windowMinutes: 60, max: 10 },
     order: { windowMinutes: 60, max: 20 },
+    message: { windowMinutes: 10, max: 30 },
   },
   // Wrong passwords per email. After maxFailures, logging in with a password is closed for
   // that email for lockMinutes after the last failure; logging in with an email code still works,
@@ -69,6 +70,8 @@ const DEFAULTS = {
     guestOrder: '{appUrl}/order?id={orderId}#token={token}',
     paymentSuccess: '{appUrl}/order?id={orderId}&payment=success',
     paymentCancelled: '{appUrl}/order?id={orderId}&payment=cancelled',
+    // Where a customer reads and answers the shop's messages (the link in every message email).
+    messages: '{appUrl}/messages',
   },
   // Payments: how often the job reconcile-payments asks Stripe about payments still open, in case a
   // webhook was lost (or the server was down when it came).
@@ -131,6 +134,11 @@ const DEFAULTS = {
     deletedUserName: 'Deleted user',
     ownAccount: 'You cannot delete your own account here',
     wrongCurrentPassword: 'The current password is wrong',
+    messageCustomerRequired: 'Say which customer to write to (customer)',
+    messageConversationRequired: 'Say which conversation to read (conversation)',
+    // How a staff member signs a message in the email, and the line about the order it is about.
+    messageSignature: '{name} from Copper Bean Coffee',
+    messageAboutOrder: 'About order {number}.',
   },
 };
 

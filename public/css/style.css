@@ -152,3 +152,20 @@ textarea { font-family: ui-monospace, Consolas, monospace; font-size: 0.9rem; }
 .note-text { margin: 0 0 6px; white-space: pre-wrap; }
 .note .button-row { align-items: center; }
 .timeline li { margin-bottom: 4px; }
+
+/* Conversations: the customer's /messages and the staff conversation page */
+a.button { display: inline-block; padding: 9px 18px; border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+a.button:hover { background: var(--accent-dark); }
+.thread { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; }
+.msg { max-width: 75%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); align-self: flex-start; }
+.msg.mine { align-self: flex-end; background: #f1eadf; border-color: #e3d5c3; }
+.msg.ai { border-style: dashed; }
+.msg-meta { margin-bottom: 4px; }
+.msg-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inbox tr.unread td:first-child a { font-weight: 700; }
+.conversation-controls { align-items: center; margin-bottom: 12px; }
+.badge.conversation-open { background: #fbf0d6; color: #7a5a00; }
+.badge.conversation-closed { background: #eee; color: var(--muted); }
+.nav-links .count { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.75rem; text-align: center; }
+/* Sentences, not labels: no capital on every word. */
+.badge.conversation-open, .badge.conversation-answered, .badge.conversation-closed, .badge.new { text-transform: none; }

@@ -1,7 +1,11 @@
 import { addresses } from './modules/addresses/controller.js';
 import { addressCreate, addressUpdate } from './modules/addresses/schemas.js';
+import { conversations } from './modules/conversations/controller.js';
+import { conversationListQuery, conversationUpdate } from './modules/conversations/schemas.js';
 import { customers } from './modules/customers/controller.js';
 import { customerListQuery } from './modules/customers/schemas.js';
+import { messages } from './modules/messages/controller.js';
+import { messageCreate, messageListQuery } from './modules/messages/schemas.js';
 import { notes } from './modules/notes/controller.js';
 import { noteCreate, noteListQuery, noteUpdate } from './modules/notes/schemas.js';
 import { orders } from './modules/orders/controller.js';
@@ -31,7 +35,7 @@ import { meUpdate, staffCreate, userListQuery, userRegister, userUpdate } from '
 // An entry: { method, path, rateLimit?, auth?, validate?, handler }
 //   method    - 'get' | 'post' | 'patch' | 'delete'
 //   path      - full URL path, e.g. '/api/v1/products/:idOrSlug'
-//   rateLimit - per-IP request limit by name from settings.rateLimits ('login', 'otp', 'register', 'order')
+//   rateLimit - per-IP request limit by name from settings.rateLimits ('login', 'otp', 'register', 'order', 'message')
 //   auth      - who may call it: 'user' (anyone logged in), 'staff' (manager, admin), 'admin',
 //               or 'optional' (a guest or anyone logged in; req.user is set only if a token came);
 //               no auth = public. The caller (a User) is then in req.user.
@@ -93,6 +97,13 @@ export const routes = [
   // ---------- Customers (CRM, read only: users with the role customer, with their order stats) ----------
   { method: 'get', path: '/api/v1/customers', auth: 'staff', validate: { query: customerListQuery }, handler: customers.list },
   { method: 'get', path: '/api/v1/customers/:id', auth: 'staff', handler: customers.get },
+
+  // ---------- Conversations: one per customer, with the shop (staff and, in phase 5, the AI) ----------
+  { method: 'get', path: '/api/v1/conversations', auth: 'user', validate: { query: conversationListQuery }, handler: conversations.list },
+  { method: 'get', path: '/api/v1/conversations/:id', auth: 'user', handler: conversations.get },
+  { method: 'patch', path: '/api/v1/conversations/:id', auth: 'user', validate: { body: conversationUpdate }, handler: conversations.update },
+  { method: 'get', path: '/api/v1/messages', auth: 'user', validate: { query: messageListQuery }, handler: messages.list },
+  { method: 'post', path: '/api/v1/messages', auth: 'user', rateLimit: 'message', validate: { body: messageCreate }, handler: messages.create },
 
   // ---------- Notes about customers (staff only; the customer never sees them) ----------
   { method: 'get', path: '/api/v1/notes', auth: 'staff', validate: { query: noteListQuery }, handler: notes.list },

@@ -47,7 +47,15 @@ page('Order', async (app) => {
       query('payment') === 'cancelled' && order.status === 'pending_payment' && notice('The payment was not finished. You can try again.', 'warning'),
       query('payment') !== 'success' && payButton(order),
       h('h1', {}, `Order ${order.number} `, statusBadge(order.status)),
-      h('p', { class: 'muted' }, `Placed ${date(order.createdAt)}`),
+      h(
+        'p',
+        { class: 'muted' },
+        `Placed ${date(order.createdAt)}`,
+        // A question about the order goes into the customer's conversation with the shop.
+        session.isStaff
+          ? [' · ', h('a', { href: `/staff/conversation?customer=${order.customer}` }, 'Write to the customer')]
+          : session.user?.id === String(order.customer) && [' · ', h('a', { href: `/messages?order=${order.id}` }, 'Ask us about this order')],
+      ),
       h(
         'table',
         { class: 'table' },

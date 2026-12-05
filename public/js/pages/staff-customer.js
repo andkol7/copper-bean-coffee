@@ -24,6 +24,7 @@ page('Customer', async (app) => {
       app,
       h('p', {}, h('a', { href: '/staff/customers' }, '← All customers')),
       h('h1', {}, c.name, c.guest && [' ', h('span', { class: 'badge' }, 'guest')]),
+      !c.deletedAt && h('p', {}, h('a', { class: 'button', href: `/staff/conversation?customer=${c.id}` }, 'Messages')),
       c.guest && h('div', { class: 'alert info' }, 'Ordered without an account. Logging in with a code sent to this email turns it into an ordinary account with these orders.'),
       c.deletedAt && h('div', { class: 'alert warning' }, 'This account was deleted: the personal data is wiped, the orders are kept.'),
       h(
@@ -188,7 +189,7 @@ function recentOrders(c) {
 
 const BY = { shop: 'by the shop', customer: 'by the customer' };
 
-// Everything that happened, newest first: order status steps and staff notes.
+// Everything that happened, newest first: order status steps, staff notes and messages.
 function timelineList(events) {
   return [
     h('h2', {}, 'Timeline'),
@@ -200,7 +201,9 @@ function timelineList(events) {
           events.map((e) =>
             e.type === 'note'
               ? h('li', {}, h('strong', {}, 'Note'), ` · ${date(e.at)} · ${e.byName}: `, e.note)
-              : h(
+              : e.type === 'message'
+                ? h('li', {}, h('a', { href: `/staff/conversation?id=${e.conversation}` }, 'Message'), ` · ${date(e.at)} · ${e.byName}: `, e.text)
+                : h(
                   'li',
                   {},
                   h('a', { href: `/order?id=${e.order}` }, e.number),

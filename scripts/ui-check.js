@@ -191,6 +191,16 @@ try {
   await waitText('CB-1002');
   check('the account lists both orders', (await text()).includes('CB-1001') && (await text()).includes('CB-1002'));
 
+  // ---------- Messages: the customer writes ----------
+  section('Messages');
+  await go('/messages');
+  await page.waitForSelector('textarea[name=text]');
+  check('a customer has Messages in the header and an empty conversation', (await header()).includes('Messages') && (await text()).includes('No messages yet'));
+  await page.type('textarea[name=text]', 'Do you have decaf?');
+  await page.click('form button[type=submit]');
+  await waitText('Sent.');
+  check('the message shows in the conversation, signed "You"', (await page.$eval('.thread', (e) => e.innerText)).includes('You') && (await text()).includes('Do you have decaf?'));
+
   // ---------- Staff ----------
   section('Staff');
   await page.click('#site-header button.link'); // Log out
@@ -226,6 +236,21 @@ try {
   section('Staff pages');
   const adminHeader = await header();
   check('the admin header has Orders, Customers and Emails', ['Orders', 'Customers', 'Emails'].every((link) => adminHeader.includes(link)));
+
+  // The inbox: the customer's message waits; the admin answers it.
+  await page.waitForFunction(() => document.querySelector('#site-header .count')?.textContent === '1', { timeout: 8000 }).catch(() => {});
+  check('the header shows one conversation waiting in the Inbox', (await header()).includes('Inbox') && (await page.$eval('#site-header', (e) => e.querySelector('.count')?.textContent)) === '1');
+  await go('/staff/inbox');
+  await waitText('Do you have decaf?');
+  check('the inbox lists it as waiting, with the last message', (await text()).includes('Demo Customer') && (await text()).includes('Waiting for us') && (await text()).includes('1 new'));
+  await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.click('table.inbox a')]);
+  await page.waitForSelector('textarea[name=text]');
+  await page.type('textarea[name=text]', 'Yes: Colombia decaf, in the shop now');
+  await page.click('form button[type=submit]');
+  await waitText('Colombia decaf, in the shop now');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  const conversationText = await text();
+  check('the answer is in the conversation, signed by the admin, emailed, and the admin looks after it', conversationText.includes('(you)') && conversationText.includes('emailed') && conversationText.includes('Answered') && conversationText.includes('Looked after by'));
   await go('/account');
   await waitText('Work pages');
   check('the account points staff to their work pages', (await text()).includes('Work pages'));
@@ -340,6 +365,12 @@ try {
   await submitAndNavigate('form .stack button[type=submit]');
   await waitText('Hello, Demo Customer');
   check('logging in with the code works', true);
+  await page.waitForFunction(() => document.querySelector('#site-header .count')?.textContent === '1', { timeout: 8000 }).catch(() => {});
+  check('the customer sees one unread message in the header', (await page.$eval('#site-header', (e) => e.querySelector('.count')?.textContent)) === '1');
+  await go('/messages');
+  await waitText('Colombia decaf');
+  await page.waitForFunction(() => !document.querySelector('#site-header .count'), { timeout: 8000 }).catch(() => {});
+  check('the answer is there, from the shop; opening it clears the count', (await text()).includes('from Copper Bean Coffee') && !(await page.$('#site-header .count')));
   check('a customer has no staff links', !(await header()).includes('Customers'));
   await go('/staff/orders');
   await waitText('Not for you');

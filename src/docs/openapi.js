@@ -51,6 +51,11 @@ export const SUMMARIES = {
   'GET /api/v1/orders/:id': 'One order: your own, any for staff, or a guest order with its token in the X-Order-Token header',
   'PATCH /api/v1/orders/:id': 'Change the status: customers cancel unpaid orders, staff move them along',
 
+  'GET /api/v1/conversations': 'Conversations: a customer gets their own, staff get the inbox',
+  'GET /api/v1/conversations/:id': 'One conversation (a customer: only their own)',
+  'PATCH /api/v1/conversations/:id': 'Mark as read; staff also change the status or who looks after it',
+  'GET /api/v1/messages': "Messages: a customer gets their own, staff name the conversation",
+  'POST /api/v1/messages': 'Write a message: a customer to the shop, staff to a customer (also first)',
   'GET /api/v1/customers': 'Customers with order stats (staff)',
   'GET /api/v1/customers/:id': "A customer's card: stats, recent orders, addresses (staff)",
 
@@ -170,6 +175,8 @@ export function buildOpenApi(list = appRoutes) {
       { name: 'addresses', description: "Each user's saved delivery addresses" },
       { name: 'orders', description: 'Placing and handling orders' },
       { name: 'customers', description: 'The CRM view of customers' },
+      { name: 'conversations', description: "One conversation per customer with the shop: its state" },
+      { name: 'messages', description: 'What the customer and the shop write to each other' },
       { name: 'payments', description: 'Card payments through Stripe Checkout' },
       { name: 'transactions', description: 'Every payment and refund of an order' },
       { name: 'email-templates', description: 'The texts of the emails the shop sends' },

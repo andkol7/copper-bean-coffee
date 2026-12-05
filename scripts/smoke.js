@@ -102,7 +102,7 @@ try {
   section('System');
   await expectStatus('server is up', 200, 'GET', '/health');
   const spec = await expectStatus('API description', 200, 'GET', '/docs/openapi.json');
-  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 48);
+  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 53);
   const nope = await expectStatus('unknown route, JSON error', 404, 'GET', '/api/v1/nothing');
   check('error shape { error: { code, message } }', nope.body?.error?.code === 'not_found');
 
@@ -247,6 +247,23 @@ try {
   await expectStatus('a customer cannot read notes', 403, 'GET', `/api/v1/notes?customer=${demo.user.id}`, { token: demo.accessToken });
   await expectStatus('the admin edits it', 200, 'PATCH', `/api/v1/notes/${note.body?.id}`, { token: admin.accessToken, body: { text: 'Prefers light roasts, no decaf' } });
   await expectStatus('and deletes it', 204, 'DELETE', `/api/v1/notes/${note.body?.id}`, { token: admin.accessToken });
+
+  section('CRM: conversations');
+  const asked = await expectStatus('the customer writes to the shop', 201, 'POST', '/api/v1/messages', { token: demo.accessToken, body: { text: 'Do you have decaf?', order: order.id } });
+  check('signed by the customer, about the order', asked.body?.author?.type === 'customer' && asked.body?.orderNumber === order.number);
+  const inbox = await expectStatus('the inbox: waiting for us', 200, 'GET', '/api/v1/conversations?status=open', { token: mgr.accessToken });
+  const thread = inbox.body?.items?.[0];
+  check('one open conversation with the customer, unread', inbox.body?.total === 1 && thread?.customer?.id === demo.user.id && thread?.unreadByStaff === 1);
+  const answer = await expectStatus('the manager answers', 201, 'POST', '/api/v1/messages', { token: mgr.accessToken, body: { customer: demo.user.id, text: 'Yes, Colombia decaf' } });
+  check('signed by the manager, emailed', answer.body?.author?.type === 'staff' && answer.body?.deliveries?.[0]?.channel === 'email');
+  await expectStatus('the manager reads it', 200, 'GET', `/api/v1/messages?conversation=${thread?.id}`, { token: mgr.accessToken });
+  const head = await expectStatus('the customer opens the conversation', 200, 'GET', `/api/v1/conversations/${thread?.id}`, { token: demo.accessToken });
+  check('answered, taken by the manager, one unread for the customer', head.body?.status === 'answered' && head.body?.assignee === manager.id && head.body?.unreadByCustomer === 1);
+  await expectStatus('and marks it read', 200, 'PATCH', `/api/v1/conversations/${thread?.id}`, { token: demo.accessToken, body: { read: true } });
+  await expectStatus('a customer cannot close it', 403, 'PATCH', `/api/v1/conversations/${thread?.id}`, { token: demo.accessToken, body: { status: 'closed' } });
+  await expectStatus('the manager closes it', 200, 'PATCH', `/api/v1/conversations/${thread?.id}`, { token: mgr.accessToken, body: { status: 'closed' } });
+  const myMessages = await expectStatus("the customer's messages", 200, 'GET', '/api/v1/messages', { token: demo.accessToken });
+  check('both messages, newest first, no delivery details', myMessages.body?.items?.map((m) => m.text).join('|') === 'Yes, Colombia decaf|Do you have decaf?' && !('deliveries' in (myMessages.body?.items?.[0] ?? {})));
 
   section('Refunds');
   const money = await expectStatus("the order's transactions", 200, 'GET', `/api/v1/transactions?order=${order.id}`, { token: admin.accessToken });
