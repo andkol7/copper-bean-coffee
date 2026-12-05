@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { escapeRegex } from '../../lib/validation.js';
 import { Address } from '../addresses/model.js';
 import { Note } from '../notes/model.js';
-import { OrderCollection, SPENT_STATUSES } from '../orders/schema.js';
+import { OrderCollection, PAID_STATUSES, SPENT_STATUSES } from '../orders/schema.js';
 import { Order } from '../orders/model.js';
 import { settings } from '../settings/model.js';
 import { User } from '../users/model.js';
@@ -82,7 +82,7 @@ export class Customer extends User {
       Address.list({ user: customer.id }, { limit: settings.addresses.maxPerUser }),
     ]);
     const { _id, ...numbers } = stats ?? Customer.#noStats();
-    numbers.averageOrderCents = numbers.paidOrders ? Math.round(numbers.spentCents / numbers.paidOrders) : 0;
+    numbers.averageOrderCents = numbers.paidOrders ? Math.round(numbers.paidCents / numbers.paidOrders) : 0; // before refunds
     return { ...customer.toJSON(), stats: numbers, purchases, timeline, recentOrders: recent.items, addresses: addresses.items };
   }
 
@@ -145,10 +145,13 @@ export class Customer extends User {
       $group: {
         _id: null,
         orders: { $sum: 1 },
-        spentCents: { $sum: { $cond: [{ $in: ['$status', SPENT_STATUSES] }, { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] }, 0] } },
+        // Money kept: paid orders less what was given back (a fully refunded order adds 0).
+        spentCents: { $sum: { $cond: [{ $in: ['$status', PAID_STATUSES] }, { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] }, 0] } },
         lastOrderAt: { $max: '$createdAt' },
         // For the card (the list shows only the three above).
-        paidOrders: { $sum: { $cond: [{ $in: ['$status', SPENT_STATUSES] }, 1, 0] } },
+        // paidCents - refundedCents = spentCents always: refunded orders count as paid here.
+        paidOrders: { $sum: { $cond: [{ $in: ['$status', PAID_STATUSES] }, 1, 0] } },
+        paidCents: { $sum: { $cond: [{ $in: ['$status', PAID_STATUSES] }, '$totalCents', 0] } },
         refundedCents: { $sum: { $ifNull: ['$refundedCents', 0] } },
         firstOrderAt: { $min: '$createdAt' },
       },
@@ -156,6 +159,6 @@ export class Customer extends User {
   }
 
   static #noStats() {
-    return { orders: 0, spentCents: 0, lastOrderAt: null, paidOrders: 0, refundedCents: 0, firstOrderAt: null };
+    return { orders: 0, spentCents: 0, lastOrderAt: null, paidOrders: 0, paidCents: 0, refundedCents: 0, firstOrderAt: null };
   }
 }

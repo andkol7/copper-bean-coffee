@@ -249,7 +249,7 @@ try {
   await waitText('Recent orders');
   const card = await text();
   check("a customer's card: stats, contact, addresses, recent orders", card.includes('Spent') && card.includes('demo@copperbean.test') && card.includes('Kyiv') && card.includes('CB-1001'));
-  check('the card shows the money detail, what they bought and the timeline', ['Average order', 'Refunded', 'What they bought', 'Timeline', 'Notes'].every((part) => card.includes(part)));
+  check('the card shows the money detail, what they bought and the timeline', ['Paid', 'Average order', 'Refunded', 'What they bought', 'Timeline', 'Notes'].every((part) => card.includes(part)));
 
   // Staff notes: write one, pin it, edit it, delete it; each step redraws the card.
   await page.type('.notes textarea[name=text]', 'Likes light roasts');

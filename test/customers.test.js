@@ -154,9 +154,16 @@ describe('customers (CRM)', () => {
 
     it('the money in detail: paid orders, average order, refunded, first and last order', async () => {
       const { stats } = (await api(`/api/v1/customers/${u.ann.id}`, t.manager)).body;
-      expect(stats).to.include({ paidOrders: 2, averageOrderCents: 6500, refundedCents: 0 }); // (10500 + 2500) / 2
+      expect(stats).to.include({ paidOrders: 2, paidCents: 13000, averageOrderCents: 6500, refundedCents: 0 }); // (10500 + 2500) / 2
       expect(new Date(stats.firstOrderAt)).to.deep.equal(new Date(placed.annBig.createdAt));
       expect(new Date(stats.lastOrderAt)).to.deep.equal(new Date(placed.annLast.createdAt));
+    });
+
+    it('a fully refunded order still counts as paid, so paid - refunded = spent', async () => {
+      await OrderCollection.updateOne({ _id: placed.annMid.id }, { status: 'refunded', refundedCents: 2500 });
+      await OrderCollection.updateOne({ _id: placed.annBig.id }, { refundedCents: 500 });
+      const { stats } = (await api(`/api/v1/customers/${u.ann.id}`, t.manager)).body;
+      expect(stats).to.include({ paidOrders: 2, paidCents: 13000, refundedCents: 3000, spentCents: 10000, averageOrderCents: 6500 });
     });
 
     it('what they bought: products of paid orders summed, unpaid and cancelled ones left out', async () => {
@@ -180,7 +187,7 @@ describe('customers (CRM)', () => {
 
     it('a customer without orders has zero stats and empty lists', async () => {
       const res = await api(`/api/v1/customers/${u.cara.id}`, t.manager);
-      expect(res.body.stats).to.deep.equal({ orders: 0, spentCents: 0, lastOrderAt: null, paidOrders: 0, refundedCents: 0, firstOrderAt: null, averageOrderCents: 0 });
+      expect(res.body.stats).to.deep.equal({ orders: 0, spentCents: 0, lastOrderAt: null, paidOrders: 0, paidCents: 0, refundedCents: 0, firstOrderAt: null, averageOrderCents: 0 });
       expect(res.body.purchases).to.deep.equal([]);
       expect(res.body.timeline).to.deep.equal([]);
       expect(res.body.recentOrders).to.deep.equal([]);

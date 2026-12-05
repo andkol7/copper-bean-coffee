@@ -29,19 +29,20 @@ page('Customer', async (app) => {
         'div',
         { class: 'stats' },
         stat('Orders', s.paidOrders === s.orders ? s.orders : `${s.orders} (${s.paidOrders} paid)`),
+        // Read left to right: paid - refunded = spent (the money the shop kept).
+        stat('Paid', money(s.paidCents)),
+        stat('Refunded', s.refundedCents ? `−${money(s.refundedCents)}` : money(0)),
         stat('Spent', money(s.spentCents)),
         stat('Average order', s.paidOrders ? money(s.averageOrderCents) : '—'),
-        stat('Refunded', money(s.refundedCents)),
         stat('First order', s.firstOrderAt ? date(s.firstOrderAt) : '—'),
         stat('Last order', s.lastOrderAt ? date(s.lastOrderAt) : '—'),
         stat('Customer since', date(c.createdAt)),
-        stat('Email confirmed', c.emailVerifiedAt ? date(c.emailVerifiedAt) : 'not yet'),
       ),
       notesPanel(c, notes, draw),
       h(
         'div',
         { class: 'two-columns' },
-        h('div', { class: 'panel' }, h('h3', {}, 'Contact'), h('p', {}, c.email, h('br'), c.phone ?? h('span', { class: 'muted' }, 'no phone'))),
+        h('div', { class: 'panel' }, h('h3', {}, 'Contact'), h('p', {}, c.email, h('br'), c.phone ?? h('span', { class: 'muted' }, 'no phone')), h('p', { class: 'muted small' }, c.emailVerifiedAt ? `Email confirmed ${date(c.emailVerifiedAt)}` : 'Email not confirmed yet (no login with an email code)')),
         h(
           'div',
           { class: 'panel' },
