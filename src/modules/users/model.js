@@ -5,6 +5,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { hashPassword, verifyPassword } from '../../lib/password.js';
 import { escapeRegex } from '../../lib/validation.js';
 import { Address } from '../addresses/model.js';
+import { Note } from '../notes/model.js';
 import { Order } from '../orders/model.js';
 import { Session } from '../sessions/model.js';
 import { settings } from '../settings/model.js';
@@ -58,7 +59,7 @@ export class User extends BaseModel {
   //   - no history (no orders): the user is deleted completely;
   //   - with history: the record stays, so the orders still have their customer, but everything
   //     personal is wiped: name, email, phone, password. The email becomes free for a new account.
-  // Either way the saved addresses and all logins go. An order keeps its own copy of the delivery
+  // Either way the saved addresses, staff notes about them and all logins go. An order keeps its own copy of the delivery
   // address: it is the record of a sale, not part of the profile.
   // The shop must never lose its last admin to a slip of the mouse, so nobody deletes themselves here.
   async delete(options = {}) {
@@ -67,6 +68,7 @@ export class User extends BaseModel {
 
     await Session.endAllFor(this.id);
     await Address.deleteMany({ user: this.id });
+    await Note.forgetCustomer(this.id); // what staff wrote about the person goes with the person
 
     if (!(await this.hasHistory())) return super.delete(options);
 
@@ -88,8 +90,8 @@ export class User extends BaseModel {
     return true;
   }
 
-  // Is there anything that has to keep pointing at this user? Orders today; payments and CRM
-  // notes will join here when their modules come.
+  // Is there anything that has to keep pointing at this user? Their orders (payments belong to
+  // orders). Notes do not count: they are deleted with the account.
   async hasHistory() {
     return (await Order.count({ customer: this.id })) > 0;
   }

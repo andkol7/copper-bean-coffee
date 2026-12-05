@@ -62,6 +62,10 @@ export const SUMMARIES = {
 
   'POST /api/v1/payments': 'Start paying for an order by card: answers with the Stripe payment page to send the customer to (a guest sends X-Order-Token)',
   'POST /api/v1/stripe/webhook': "Stripe's events (payments, expired pages, refunds); only accepted with Stripe's signature",
+  'GET /api/v1/notes': "A customer's notes (?customer=id), pinned first; staff only, the customer never sees them",
+  'POST /api/v1/notes': 'Write a note about a customer',
+  'PATCH /api/v1/notes/:id': 'Pin or unpin a note (any staff), or change its text (its author or an admin)',
+  'DELETE /api/v1/notes/:id': 'Delete a note (its author or an admin)',
   'GET /api/v1/cards': 'Your saved cards (saved on the Stripe payment page): brand, last 4 digits, expiry',
   'DELETE /api/v1/cards/:id': 'Forget a saved card, here and on Stripe',
   'POST /api/v1/refunds': 'Give money back from a payment, all or part (admin); by card through Stripe, a manual payment is only recorded',

@@ -102,7 +102,7 @@ try {
   section('System');
   await expectStatus('server is up', 200, 'GET', '/health');
   const spec = await expectStatus('API description', 200, 'GET', '/docs/openapi.json');
-  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 44);
+  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 48);
   const nope = await expectStatus('unknown route, JSON error', 404, 'GET', '/api/v1/nothing');
   check('error shape { error: { code, message } }', nope.body?.error?.code === 'not_found');
 
@@ -236,6 +236,16 @@ try {
   const card = await expectStatus("a customer's card", 200, 'GET', `/api/v1/customers/${demo.user.id}`, { token: mgr.accessToken });
   check('card has recent orders and addresses', card.body?.recentOrders?.length === 3 && card.body?.addresses?.length === 2);
   await expectStatus('a customer cannot open the CRM', 403, 'GET', '/api/v1/customers', { token: demo.accessToken });
+  check('card has money detail, purchases and a timeline', card.body?.stats?.paidOrders >= 1 && card.body?.purchases?.length >= 1 && card.body?.timeline?.length >= 1);
+
+  section('CRM: notes');
+  const note = await expectStatus('the manager writes a note', 201, 'POST', '/api/v1/notes', { token: mgr.accessToken, body: { customer: demo.user.id, text: 'Prefers light roasts' } });
+  await expectStatus('pins it', 200, 'PATCH', `/api/v1/notes/${note.body?.id}`, { token: mgr.accessToken, body: { pinned: true } });
+  const notes = await expectStatus("the customer's notes", 200, 'GET', `/api/v1/notes?customer=${demo.user.id}`, { token: mgr.accessToken });
+  check('one pinned note by the manager', notes.body?.total === 1 && notes.body.items[0].pinned === true && notes.body.items[0].authorName === mgr.user?.name);
+  await expectStatus('a customer cannot read notes', 403, 'GET', `/api/v1/notes?customer=${demo.user.id}`, { token: demo.accessToken });
+  await expectStatus('the admin edits it', 200, 'PATCH', `/api/v1/notes/${note.body?.id}`, { token: admin.accessToken, body: { text: 'Prefers light roasts, no decaf' } });
+  await expectStatus('and deletes it', 204, 'DELETE', `/api/v1/notes/${note.body?.id}`, { token: admin.accessToken });
 
   section('Refunds');
   const money = await expectStatus("the order's transactions", 200, 'GET', `/api/v1/transactions?order=${order.id}`, { token: admin.accessToken });

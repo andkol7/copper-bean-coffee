@@ -2,6 +2,8 @@ import { addresses } from './modules/addresses/controller.js';
 import { addressCreate, addressUpdate } from './modules/addresses/schemas.js';
 import { customers } from './modules/customers/controller.js';
 import { customerListQuery } from './modules/customers/schemas.js';
+import { notes } from './modules/notes/controller.js';
+import { noteCreate, noteListQuery, noteUpdate } from './modules/notes/schemas.js';
 import { orders } from './modules/orders/controller.js';
 import { cards } from './modules/payment-accounts/controller.js';
 import { cardParams } from './modules/payment-accounts/schemas.js';
@@ -91,6 +93,12 @@ export const routes = [
   // ---------- Customers (CRM, read only: users with the role customer, with their order stats) ----------
   { method: 'get', path: '/api/v1/customers', auth: 'staff', validate: { query: customerListQuery }, handler: customers.list },
   { method: 'get', path: '/api/v1/customers/:id', auth: 'staff', handler: customers.get },
+
+  // ---------- Notes about customers (staff only; the customer never sees them) ----------
+  { method: 'get', path: '/api/v1/notes', auth: 'staff', validate: { query: noteListQuery }, handler: notes.list },
+  { method: 'post', path: '/api/v1/notes', auth: 'staff', validate: { body: noteCreate }, handler: notes.create },
+  { method: 'patch', path: '/api/v1/notes/:id', auth: 'staff', validate: { body: noteUpdate }, handler: notes.update },
+  { method: 'delete', path: '/api/v1/notes/:id', auth: 'staff', handler: notes.remove },
 
   // ---------- Request log (admin) ----------
   { method: 'get', path: '/api/v1/request-logs', auth: 'admin', validate: { query: requestLogListQuery }, handler: requestLogs.list },

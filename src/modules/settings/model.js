@@ -51,6 +51,9 @@ const DEFAULTS = {
   // The customer card in the CRM shows this many latest orders.
   customers: {
     recentOrders: 5,
+    // The card: how many products in "what they bought", and how many events in the timeline.
+    topProducts: 10,
+    timelineEvents: 30,
   },
   // The request log (collection requestlogs): every API request, kept keepDays days.
   requestLogs: {
@@ -96,6 +99,7 @@ const DEFAULTS = {
     statusChanged: 'The order was changed by somebody else, please reload it',
     orderExpired: 'Payment time ran out',
     addressLimit: 'You can keep up to {max} addresses, please delete one first',
+    noteNotYours: 'Only the author of a note (or an admin) may change or delete it',
     orderAddressRequired: 'Choose one of your saved addresses (addressId)',
     guestDetailsRequired: 'Without an account, send your email and the delivery address',
     templateInUse: 'The shop sends this email: change it or switch it off, but it cannot be deleted',

@@ -249,6 +249,25 @@ try {
   await waitText('Recent orders');
   const card = await text();
   check("a customer's card: stats, contact, addresses, recent orders", card.includes('Spent') && card.includes('demo@copperbean.test') && card.includes('Kyiv') && card.includes('CB-1001'));
+  check('the card shows the money detail, what they bought and the timeline', ['Average order', 'Refunded', 'What they bought', 'Timeline', 'Notes'].every((part) => card.includes(part)));
+
+  // Staff notes: write one, pin it, edit it, delete it; each step redraws the card.
+  await page.type('.notes textarea[name=text]', 'Likes light roasts');
+  await page.click('.notes button[type=submit]');
+  await waitText('Likes light roasts');
+  check('a note is added and shows in the timeline too', (await text()).match(/Likes light roasts/g)?.length === 2);
+  await page.click('::-p-xpath(//div[contains(@class,"note")]//button[text()="Pin"])');
+  await page.waitForSelector('.note.pinned');
+  check('the note is pinned', true);
+  await page.click('::-p-xpath(//div[contains(@class,"note")]//button[text()="Edit"])');
+  await page.waitForSelector('.note textarea');
+  await page.$eval('.note textarea', (e) => (e.value = 'Likes light roasts, no decaf'));
+  await page.click('.note button[type=submit]');
+  await waitText('no decaf');
+  check('the note is edited and marked so', (await text()).includes('· edited'));
+  await page.click('::-p-xpath(//div[contains(@class,"note")]//button[text()="Delete"])');
+  await waitText('No notes yet.');
+  check('the note is deleted', !(await text()).includes('no decaf'));
 
   await go('/staff/emails');
   await waitText('order.paid');

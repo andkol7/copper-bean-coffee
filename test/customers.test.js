@@ -149,12 +149,40 @@ describe('customers (CRM)', () => {
       expect(res.body.addresses.every((a) => a.user === u.ann.id)).to.equal(true);
 
       const fromList = byName(await api('/api/v1/customers', t.manager)).Ann.stats;
-      expect(res.body.stats).to.deep.equal(fromList);
+      expect(res.body.stats).to.include(fromList); // the card has more, but the same three agree
+    });
+
+    it('the money in detail: paid orders, average order, refunded, first and last order', async () => {
+      const { stats } = (await api(`/api/v1/customers/${u.ann.id}`, t.manager)).body;
+      expect(stats).to.include({ paidOrders: 2, averageOrderCents: 6500, refundedCents: 0 }); // (10500 + 2500) / 2
+      expect(new Date(stats.firstOrderAt)).to.deep.equal(new Date(placed.annBig.createdAt));
+      expect(new Date(stats.lastOrderAt)).to.deep.equal(new Date(placed.annLast.createdAt));
+    });
+
+    it('what they bought: products of paid orders summed, unpaid and cancelled ones left out', async () => {
+      const { purchases } = (await api(`/api/v1/customers/${u.ann.id}`, t.manager)).body;
+      expect(purchases).to.have.length(1);
+      expect(purchases[0]).to.include({ name: 'Ethiopia', quantity: 12, spentCents: 12000, orders: 2 }); // 10 + 2, not the unpaid 1
+      expect((await api(`/api/v1/customers/${u.bob.id}`, t.manager)).body.purchases).to.deep.equal([]); // only a cancelled order
+    });
+
+    it('the timeline: every status change and note, newest first, with who did it', async () => {
+      await request(app).post('/api/v1/notes').set('Authorization', `Bearer ${t.manager}`).send({ customer: u.ann.id, text: 'Prefers calls after 6 pm' });
+      const { timeline } = (await api(`/api/v1/customers/${u.ann.id}`, t.manager)).body;
+      expect(timeline[0]).to.include({ type: 'note', note: 'Prefers calls after 6 pm', by: 'staff', byName: 'Manager' });
+      const steps = timeline.filter((e) => e.type === 'order');
+      expect(steps).to.have.length(6); // big: placed, paid, shipped; mid: placed, paid; last: placed
+      expect(steps.find((e) => e.status === 'shipped')).to.include({ number: placed.annBig.number, order: placed.annBig.id, by: 'staff', byName: 'Admin' });
+      expect(steps.find((e) => e.number === placed.annLast.number)).to.include({ status: 'pending_payment', by: 'customer' });
+      const times = timeline.map((e) => new Date(e.at).getTime());
+      expect(times).to.deep.equal([...times].sort((a, b) => b - a));
     });
 
     it('a customer without orders has zero stats and empty lists', async () => {
       const res = await api(`/api/v1/customers/${u.cara.id}`, t.manager);
-      expect(res.body.stats).to.deep.equal({ orders: 0, spentCents: 0, lastOrderAt: null });
+      expect(res.body.stats).to.deep.equal({ orders: 0, spentCents: 0, lastOrderAt: null, paidOrders: 0, refundedCents: 0, firstOrderAt: null, averageOrderCents: 0 });
+      expect(res.body.purchases).to.deep.equal([]);
+      expect(res.body.timeline).to.deep.equal([]);
       expect(res.body.recentOrders).to.deep.equal([]);
       expect(res.body.addresses).to.deep.equal([]);
     });

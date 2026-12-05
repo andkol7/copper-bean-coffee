@@ -145,3 +145,10 @@ textarea { font-family: ui-monospace, Consolas, monospace; font-size: 0.9rem; }
   .stats, .templates { grid-template-columns: 1fr 1fr; }
   .templates { grid-template-columns: 1fr; }
 }
+
+/* Staff notes on the customer card */
+.note { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.note.pinned { border-color: var(--accent); background: #faf5ef; }
+.note-text { margin: 0 0 6px; white-space: pre-wrap; }
+.note .button-row { align-items: center; }
+.timeline li { margin-bottom: 4px; }

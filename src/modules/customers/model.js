@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { escapeRegex } from '../../lib/validation.js';
 import { Address } from '../addresses/model.js';
+import { Note } from '../notes/model.js';
 import { OrderCollection, SPENT_STATUSES } from '../orders/schema.js';
 import { Order } from '../orders/model.js';
 import { settings } from '../settings/model.js';
@@ -11,7 +12,8 @@ import { User } from '../users/model.js';
 //   orders       how many orders they placed (any status)
 //   spentCents   the money of their paid, shipped and completed orders, less refunds
 //   lastOrderAt  when they last ordered
-// Editing a customer goes through /api/v1/users (admin); CRM notes come in phase 3.
+// The card adds what they bought, the money in more detail, and a timeline of what happened.
+// Editing a customer goes through /api/v1/users (admin); notes are their own module (notes).
 export class Customer extends User {
   // GET /api/v1/customers?q=ann. Wiped accounts are left out of the list (see User.delete).
   static listFilter({ q } = {}) {
@@ -64,17 +66,77 @@ export class Customer extends User {
 
   // GET /api/v1/customers/:id: the card in the CRM. A user who is not a customer is a 404 here.
   // A wiped account still opens, so staff can see the history behind its orders.
+  //   stats       orders, spent, refunded, average order, first and last order
+  //   purchases   what they bought: per product, how many, for how much, when last
+  //   timeline    what happened, newest first: every status change of their orders, and the notes
   static async profile(id) {
     const customer = await this.findOne({ _id: id, role: 'customer' });
-    const [[stats], recent, addresses] = await Promise.all([
-      // An aggregation is sent to MongoDB as it is: Mongoose does not turn the id text into an
-      // ObjectId here the way it does in find(), so it is done by hand.
-      Order.aggregate([{ $match: { customer: new mongoose.Types.ObjectId(customer.id) } }, Customer.#statsGroup()]),
+    // An aggregation is sent to MongoDB as it is: Mongoose does not turn the id text into an
+    // ObjectId here the way it does in find(), so it is done by hand.
+    const customerId = new mongoose.Types.ObjectId(customer.id);
+    const [[stats], purchases, timeline, recent, addresses] = await Promise.all([
+      Order.aggregate([{ $match: { customer: customerId } }, Customer.#statsGroup()]),
+      Customer.#purchases(customerId),
+      Customer.#timeline(customerId),
       Order.list({ customer: customer.id }, { limit: settings.customers.recentOrders }),
       Address.list({ user: customer.id }, { limit: settings.addresses.maxPerUser }),
     ]);
     const { _id, ...numbers } = stats ?? Customer.#noStats();
-    return { ...customer.toJSON(), stats: numbers, recentOrders: recent.items, addresses: addresses.items };
+    numbers.averageOrderCents = numbers.paidOrders ? Math.round(numbers.spentCents / numbers.paidOrders) : 0;
+    return { ...customer.toJSON(), stats: numbers, purchases, timeline, recentOrders: recent.items, addresses: addresses.items };
+  }
+
+  // What they bought: the items of their paid, shipped and completed orders, summed per product,
+  // the biggest money first. The name is the one on their latest order (products can be renamed).
+  static async #purchases(customerId) {
+    const rows = await Order.aggregate([
+      { $match: { customer: customerId, status: { $in: SPENT_STATUSES } } },
+      { $sort: { createdAt: 1 } },
+      { $unwind: '$items' },
+      {
+        $group: {
+          _id: '$items.product',
+          name: { $last: '$items.name' },
+          quantity: { $sum: '$items.quantity' },
+          spentCents: { $sum: { $multiply: ['$items.unitPriceCents', '$items.quantity'] } },
+          orders: { $sum: 1 },
+          lastBoughtAt: { $max: '$createdAt' },
+        },
+      },
+      { $sort: { spentCents: -1, _id: 1 } },
+      { $limit: settings.customers.topProducts },
+    ]);
+    return rows.map(({ _id, ...row }) => ({ product: String(_id), ...row }));
+  }
+
+  // Newest first: each status change of each of their orders (placed, paid, shipped, refunded...,
+  // with its note) and the staff notes. Who did it: the customer, a named staff member, or the shop
+  // itself (Stripe's webhook, an expired order). Messages join here when the messages module comes.
+  static async #timeline(customerId) {
+    const limit = settings.customers.timelineEvents;
+    const [steps, notes] = await Promise.all([
+      Order.aggregate([
+        { $match: { customer: customerId } },
+        { $unwind: '$statusHistory' },
+        { $sort: { 'statusHistory.at': -1 } },
+        { $limit: limit },
+        { $project: { _id: 0, order: '$_id', number: 1, step: '$statusHistory' } },
+      ]),
+      Note.list({ customer: customerId }, { limit, sort: { createdAt: -1, _id: -1 } }),
+    ]);
+
+    // The names of the staff in those steps, in one query.
+    const staffIds = [...new Set(steps.map(({ step }) => step.by && String(step.by)).filter((by) => by && by !== String(customerId)))];
+    const staff = staffIds.length ? (await User.list({ _id: { $in: staffIds } }, { limit: staffIds.length })).items : [];
+    const names = Object.fromEntries(staff.map((person) => [person.id, person.name]));
+    const who = (by) => (!by ? { by: 'shop' } : String(by) === String(customerId) ? { by: 'customer' } : { by: 'staff', byName: names[String(by)] ?? null });
+
+    return [
+      ...steps.map(({ order, number, step }) => ({ type: 'order', at: step.at, order: String(order), number, status: step.status, note: step.note ?? null, ...who(step.by) })),
+      ...notes.items.map((note) => ({ type: 'note', at: note.createdAt, note: note.text, pinned: note.pinned, by: 'staff', byName: note.authorName })),
+    ]
+      .sort((a, b) => new Date(b.at) - new Date(a.at))
+      .slice(0, limit);
   }
 
   // The sums for one customer's orders. Used by both the list and the card, so they always agree.
@@ -85,11 +147,15 @@ export class Customer extends User {
         orders: { $sum: 1 },
         spentCents: { $sum: { $cond: [{ $in: ['$status', SPENT_STATUSES] }, { $subtract: ['$totalCents', { $ifNull: ['$refundedCents', 0] }] }, 0] } },
         lastOrderAt: { $max: '$createdAt' },
+        // For the card (the list shows only the three above).
+        paidOrders: { $sum: { $cond: [{ $in: ['$status', SPENT_STATUSES] }, 1, 0] } },
+        refundedCents: { $sum: { $ifNull: ['$refundedCents', 0] } },
+        firstOrderAt: { $min: '$createdAt' },
       },
     };
   }
 
   static #noStats() {
-    return { orders: 0, spentCents: 0, lastOrderAt: null };
+    return { orders: 0, spentCents: 0, lastOrderAt: null, paidOrders: 0, refundedCents: 0, firstOrderAt: null };
   }
 }
