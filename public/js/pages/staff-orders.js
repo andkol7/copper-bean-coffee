@@ -41,8 +41,7 @@ page('Orders', async (app) => {
                 {},
                 h('td', {}, h('a', { href: `/order?id=${order.id}` }, order.number)),
                 h('td', {}, date(order.createdAt)),
-                // A guest order has no customer card until the guest joins it to an account.
-                h('td', {}, order.customer ? h('a', { href: `/staff/customer?id=${order.customer}` }, order.shippingAddress.name) : [order.shippingAddress.name, h('span', { class: 'muted small' }, ' (guest)')]),
+                h('td', {}, h('a', { href: `/staff/customer?id=${order.customer}` }, order.shippingAddress.name)),
                 h('td', {}, order.items.reduce((sum, item) => sum + item.quantity, 0)),
                 h('td', {}, statusBadge(order.status)),
                 h('td', {}, orderTotal(order)),

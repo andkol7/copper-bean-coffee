@@ -1,8 +1,10 @@
 import { pathToFileURL } from 'node:url';
 import { config } from '../src/config.js';
 import { connectDb, disconnectDb } from '../src/db.js';
+import { OrderCollection } from '../src/modules/orders/schema.js';
 import { PaymentAccountCollection } from '../src/modules/payment-accounts/schema.js';
 import { TransactionCollection } from '../src/modules/transactions/schema.js';
+import { UserCollection } from '../src/modules/users/schema.js';
 
 // `npm run migrate`: brings data saved by an older version of the code up to date, in the database
 // in config.MONGODB_URI. Every step only touches what is still old, so running it again is harmless.
@@ -45,6 +47,30 @@ export const MIGRATIONS = {
       [{ $set: { reason: '$note' } }, { $unset: 'note' }],
     );
     return `${result.modifiedCount} refunds`;
+  },
+
+  // 2026-12-05: a guest checkout no longer leaves an order without a customer: the order belongs to
+  // the user of the typed email, a guest user (no password) if there is no account. Older guest
+  // orders kept { guest: { email, name } } and no customer: each email gets its user (the existing
+  // account if there is one, the same way new orders do), and the orders and their payments point
+  // at it. (Raw collections: the Order schema no longer has `guest`.)
+  'guest-users': async () => {
+    const orders = OrderCollection.collection;
+    const old = await orders.find({ customer: null, 'guest.email': { $type: 'string' } }).sort({ createdAt: 1 }).toArray();
+    const users = {};
+    for (const order of old) {
+      const { email, name } = order.guest;
+      users[email] ??= await UserCollection.collection.findOneAndUpdate(
+        { email },
+        { $setOnInsert: { email, name, role: 'customer', guest: true, deletedAt: null, createdAt: order.createdAt, updatedAt: new Date() } },
+        { upsert: true, returnDocument: 'after' },
+      );
+      await orders.updateOne({ _id: order._id }, { $set: { customer: users[email]._id }, $unset: { guest: 1 } });
+      await TransactionCollection.updateMany({ order: order._id, customer: null }, { $set: { customer: users[email]._id } });
+    }
+    const indexes = await orders.indexes().catch(() => []);
+    if (indexes.some((index) => index.name === 'guest.email_1')) await orders.dropIndex('guest.email_1');
+    return `${old.length} guest orders, ${Object.keys(users).length} users`;
   },
 };
 

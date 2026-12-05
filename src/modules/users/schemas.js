@@ -21,10 +21,7 @@ export const meUpdate = atLeastOneField(
     password: newPassword.optional(),
     currentPassword: z.string().max(200).optional(),
   }),
-).refine((value) => value.password === undefined || value.currentPassword, {
-  message: 'currentPassword is required to set a new password',
-  path: ['currentPassword'],
-});
+); // a new password needs currentPassword when there is one already: User.update checks it
 
 // PATCH /api/v1/users/:id - an admin edits someone. No password or email here.
 export const userUpdate = atLeastOneField(

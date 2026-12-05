@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { STAFF_ROLES, UserCollection } from './schema.js';
 import { BaseModel } from '../../lib/BaseModel.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { hashPassword, verifyPassword } from '../../lib/password.js';
 import { escapeRegex } from '../../lib/validation.js';
 import { Address } from '../addresses/model.js';
@@ -26,7 +26,11 @@ export class User extends BaseModel {
     return STAFF_ROLES.includes(this.role);
   }
 
+  // An email a guest ordered with is taken by that guest. Registering with a password proves
+  // nothing about the email, so it must not open the guest's orders and addresses: the person logs
+  // in with an email code instead, which turns the guest into their account.
   async create(options) {
+    if ((await User.findByEmail(this.email))?.guest) throw conflict(settings.message('guestAccountExists'));
     this.passwordHash = await hashPassword(this.password);
     delete this.password;
     return super.create(options);
@@ -34,6 +38,7 @@ export class User extends BaseModel {
 
   // A password change by the user themselves needs the current password (a stolen access token
   // alone must not be enough to take the account), and ends all their sessions everywhere.
+  // An account without a password yet (a former guest) sets its first one without it.
   async update({ password, currentPassword, ...changes }, options = {}) {
     if (this.deletedAt) throw notFound(this.constructor.schema.modelName); // nothing left to edit
     const { actor } = options;
@@ -44,7 +49,7 @@ export class User extends BaseModel {
     }
 
     if (password !== undefined) {
-      if (self && !(await User.checkCredentials(this.email, currentPassword ?? ''))) {
+      if (self && (await this.hasPassword()) && !(await User.checkCredentials(this.email, currentPassword ?? ''))) {
         throw badRequest(settings.message('wrongCurrentPassword'));
       }
       changes.passwordHash = await hashPassword(password);
@@ -53,6 +58,11 @@ export class User extends BaseModel {
     await super.update(changes, options);
     if (password !== undefined) await Session.endAllFor(this.id);
     return this;
+  }
+
+  // A former guest has none until they set one (the hash is not loaded with the user, so it is asked for).
+  async hasPassword() {
+    return Boolean((await User.findOne({ _id: this.id }, { select: '+passwordHash' })).passwordHash);
   }
 
   // Deleting an account (agreed with Andrey 2026-11-26):
@@ -105,6 +115,16 @@ export class User extends BaseModel {
       filter.$or = [{ email: pattern }, { name: pattern }];
     }
     return filter;
+  }
+
+  // The customer of an order placed without logging in, by the email typed at checkout:
+  //   - nobody has this email: a guest user is created (no password), with the name from the address;
+  //   - a guest has it: the same guest (their orders are together in the CRM);
+  //   - an account has it: the order is theirs (their emails go there; they see it once logged in).
+  // One atomic upsert, so two orders at the same moment cannot make two users for one email.
+  static async forGuestOrder({ email, name }) {
+    const address = normalizeEmail(email);
+    return this.updateOne({ email: address }, { $setOnInsert: { email: address, name, role: 'customer', guest: true } }, { upsert: true });
   }
 
   // null (not 404) when there is no such user: "is this email taken?" is a normal question.

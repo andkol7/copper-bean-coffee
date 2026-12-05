@@ -37,15 +37,6 @@ const orderItemSchema = new mongoose.Schema(
   { _id: false },
 );
 
-// Who ordered without an account: the email the order belongs to, and the name to greet.
-const orderGuestSchema = new mongoose.Schema(
-  {
-    email: { type: String, required: true, lowercase: true, trim: true },
-    name: { type: String, required: true, trim: true },
-  },
-  { _id: false },
-);
-
 // Who changed the status, to what, and when. `by` is empty when the system did it (an expired order).
 const statusChangeSchema = new mongoose.Schema(
   {
@@ -86,10 +77,9 @@ const orderSchema = new mongoose.Schema(
   {
     // CB-1042: the number people say aloud (see modules/counters).
     number: { type: String, required: true, unique: true },
-    // The account the order belongs to. Empty for a guest order until the guest logs in with the
-    // same (proven) email: then the order joins the account (Order.claimGuestOrders).
-    customer: { type: ObjectId, ref: 'User' },
-    guest: { type: orderGuestSchema },
+    // Who it belongs to. Ordered without logging in: the user of the email typed (a guest user,
+    // created on the spot if needed; see User.forGuestOrder).
+    customer: { type: ObjectId, ref: 'User', required: true },
     items: {
       type: [orderItemSchema],
       validate: { validator: (items) => items.length > 0, message: 'An order needs at least one item' },
@@ -115,8 +105,6 @@ const orderSchema = new mongoose.Schema(
 orderSchema.index({ customer: 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
 orderSchema.index({ status: 1, payBy: 1 });
-// Guest orders waiting for their account, found by email at login.
-orderSchema.index({ 'guest.email': 1 }, { partialFilterExpression: { 'guest.email': { $type: 'string' } } });
 
 orderSchema.plugin(toJSONPlugin);
 

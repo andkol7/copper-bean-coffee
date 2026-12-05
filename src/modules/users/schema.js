@@ -18,14 +18,19 @@ const userSchema = new mongoose.Schema(
     phone: { type: String, trim: true },
     // Only a bcrypt hash, never the password itself. select: false keeps it out of every
     // query unless asked for explicitly (.select('+passwordHash')), which only login does.
-    passwordHash: { type: String, required: true, select: false },
+    // Empty for a guest, and for a guest who became an account by an email code and has not
+    // set a password yet: no password can match it (see verifyPassword).
+    passwordHash: { type: String, select: false },
     // Indexed: the CRM lists customers by role.
     role: { type: String, enum: ROLES, default: 'customer', index: true },
     // Set when an account with history (orders) was deleted: the record stays so its orders keep
     // their customer, but the personal data is wiped and nobody can log in to it (see User.delete).
     deletedAt: { type: Date, default: null },
-    // When the user first proved this email is theirs (logged in with an email code). Registering
-    // with a password does not prove it, so guest orders are joined to the account only after this.
+    // A customer who ordered without an account (see User.forGuestOrder): a record for the CRM and
+    // for their orders, with no password. Logging in with an email code proves the email and turns
+    // it into an ordinary account (the flag goes); registering with a password is refused (409).
+    guest: { type: Boolean },
+    // When the user first proved this email is theirs (logged in with an email code).
     emailVerifiedAt: { type: Date },
   },
   { timestamps: true },

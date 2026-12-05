@@ -40,7 +40,7 @@ page('Order', async (app) => {
       h('p', {}, session.isStaff ? h('a', { href: '/staff/orders' }, '← All orders') : session.get() ? h('a', { href: '/account' }, '← My orders') : h('a', { href: '/' }, '← Shop')),
       query('placed') && notice(`Thank you! Order ${order.number} is placed. Unpaid orders are cancelled after an hour.`, 'success'),
       // A guest: this page is their only way back to the order, so say where the link is.
-      !session.get() && guestToken && notice('This order opens by its own link, which we also sent to your email. Create an account with the same email and log in with an email code once: your orders join it.'),
+      !session.get() && guestToken && notice('This order opens by its own link, which we also sent to your email. To see all your orders in one place, log in with a code sent to that email: your account is already there.'),
       // Back from the Stripe page. "success" only means the customer finished there: the order turns
       // paid when Stripe's webhook reaches the server, a moment later.
       query('payment') === 'success' && order.status === 'pending_payment' && notice('Thank you! Stripe is confirming the payment; this page will show it as paid in a moment.', 'success'),

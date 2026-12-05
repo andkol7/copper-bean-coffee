@@ -202,7 +202,8 @@ try {
   const tea = products.body.items.find((p) => p.category === 'tea' && p.stock > 0);
   const guestAddress = { name: 'Gina Guest', phone: '+380 67 765 43 21', line1: '5 Sadova St', city: 'Lviv', postalCode: '79000', country: 'UA' };
   const guest = (await expectStatus('a guest orders with email and address', 201, 'POST', '/api/v1/orders', { body: { items: [{ product: tea.id, quantity: 1 }], email: 'gina@guest.test', address: guestAddress, shippingMethodId: standard.id } })).body;
-  check('the answer carries the guest token, no customer', typeof guest?.guestToken === 'string' && !guest.customer && guest.guest?.email === 'gina@guest.test');
+  check('the answer carries the guest token; the order belongs to a new guest customer', typeof guest?.guestToken === 'string' && typeof guest.customer === 'string');
+  await expectStatus('a password registration with the guest email is refused', 409, 'POST', '/api/v1/users', { body: { email: 'gina@guest.test', name: 'Gina', password: 'some password 1' } });
   await expectStatus('the guest link opens it', 200, 'GET', `/api/v1/orders/${guest.id}`, { headers: { 'x-order-token': guest.guestToken } });
   await expectStatus('a wrong token', 404, 'GET', `/api/v1/orders/${guest.id}`, { headers: { 'x-order-token': 'wrong' } });
   await expectStatus('no token, no login', 401, 'GET', `/api/v1/orders/${guest.id}`);
@@ -276,7 +277,7 @@ try {
   section('Users (admin)');
   await expectStatus('a manager cannot list users', 403, 'GET', '/api/v1/users', { token: mgr.accessToken });
   const users = await expectStatus('admin lists users', 200, 'GET', '/api/v1/users?role=customer', { token: admin.accessToken });
-  check('two customers', users.body?.total === 2);
+  check('three customers: two accounts and the guest', users.body?.total === 3);
   await expectStatus('admin reads one user', 200, 'GET', `/api/v1/users/${manager.id}`, { token: admin.accessToken });
   await expectStatus('admin renames the manager', 200, 'PATCH', `/api/v1/users/${manager.id}`, { token: admin.accessToken, body: { name: 'Renamed Manager' } });
   await expectStatus('admin cannot change own role', 403, 'PATCH', `/api/v1/users/${admin.user.id}`, { token: admin.accessToken, body: { role: 'manager' } });

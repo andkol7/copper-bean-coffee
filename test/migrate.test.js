@@ -1,15 +1,17 @@
 import { expect } from 'chai';
 import mongoose from 'mongoose';
 import { migrate } from '../scripts/migrate.js';
+import { OrderCollection } from '../src/modules/orders/schema.js';
 import { PaymentAccountCollection } from '../src/modules/payment-accounts/schema.js';
 import { ManualPayment, StripePayment, Transaction } from '../src/modules/transactions/index.js';
 import { TransactionCollection } from '../src/modules/transactions/schema.js';
+import { UserCollection } from '../src/modules/users/schema.js';
 import { startDb, stopDb } from './helpers/db.js';
 
 describe('npm run migrate', () => {
   before(startDb);
   after(stopDb);
-  afterEach(() => Promise.all([PaymentAccountCollection.deleteMany({}), TransactionCollection.deleteMany({})]));
+  afterEach(() => Promise.all([PaymentAccountCollection, TransactionCollection, OrderCollection, UserCollection].map((c) => c.deleteMany({}))));
 
   // A transaction as the code before `provider` saved it (written past Mongoose's checks).
   async function oldTransaction(account, fields = {}) {
@@ -51,7 +53,7 @@ describe('npm run migrate', () => {
     const byHand = await oldTransaction(manual);
     const refund = await oldTransaction(stripe, { type: 'refund', payment: byCard });
 
-    expect(await migrate()).to.deep.equal({ 'transaction-provider': '3 transactions', 'payment-account-provider': '2 payment accounts', 'refund-reason': '0 refunds' });
+    expect(await migrate()).to.include({ 'transaction-provider': '3 transactions', 'payment-account-provider': '2 payment accounts', 'refund-reason': '0 refunds' });
 
     // Transactions load as their provider's class; a refund stays a plain Transaction.
     expect(await Transaction.findById(byCard)).to.be.instanceOf(StripePayment);
@@ -67,7 +69,28 @@ describe('npm run migrate', () => {
     const indexNames = (await PaymentAccountCollection.collection.indexes()).map((index) => index.name);
     expect(indexNames).to.include('customer_1_provider_1').and.not.include('customer_1_type_1');
 
-    expect(await migrate()).to.deep.equal({ 'transaction-provider': '0 transactions', 'payment-account-provider': '0 payment accounts', 'refund-reason': '0 refunds' });
+    expect(await migrate()).to.include({ 'transaction-provider': '0 transactions', 'payment-account-provider': '0 payment accounts', 'refund-reason': '0 refunds' });
+  });
+
+  it('old guest orders get their customer: a guest user per email, or the account that has it', async () => {
+    const orders = OrderCollection.collection;
+    await OrderCollection.init();
+    await orders.createIndex({ 'guest.email': 1 }, { partialFilterExpression: { 'guest.email': { $type: 'string' } } });
+    const account = await UserCollection.create({ email: 'ann@example.com', name: 'Ann', passwordHash: 'x' });
+    const old = (email, name, number) => ({ number, guest: { email, name }, items: [], totalCents: 100, status: 'paid', createdAt: new Date(`2026-12-0${number.slice(-1)}`) });
+    const { insertedIds } = await orders.insertMany([old('jim@example.com', 'Jim', 'CB-1'), old('jim@example.com', 'Jim Green', 'CB-2'), old('ann@example.com', 'Ann G', 'CB-3')]);
+    await TransactionCollection.collection.insertOne({ order: insertedIds[0], type: 'payment', provider: 'stripe', status: 'succeeded', amountCents: 100 });
+
+    expect(await migrate()).to.include({ 'guest-users': '3 guest orders, 2 users' });
+    const jim = await UserCollection.findOne({ email: 'jim@example.com' }).lean();
+    expect(jim).to.include({ name: 'Jim', role: 'customer', guest: true }); // the first order's name
+    const migrated = await orders.find({}).sort({ number: 1 }).toArray();
+    expect(migrated.map((o) => String(o.customer))).to.deep.equal([String(jim._id), String(jim._id), account.id]);
+    expect(migrated.every((o) => o.guest === undefined)).to.equal(true);
+    expect(String((await TransactionCollection.collection.findOne({})).customer)).to.equal(String(jim._id));
+    expect((await orders.indexes()).map((index) => index.name)).to.not.include('guest.email_1');
+
+    expect(await migrate()).to.include({ 'guest-users': '0 guest orders, 0 users' });
   });
 
   it('a payment whose provider has no class is an error when read, not a record that half works', async () => {

@@ -42,16 +42,14 @@ export class StripePayment extends Transaction {
     const order = guestOrder ?? (await Order.findFor(orderId, actor)); // somebody else's order is a 404
     if (order.status !== 'pending_payment') throw conflict(settings.message('notPayable'));
 
-    // The customer's Stripe account (made on their first payment). A guest order has none: Stripe
-    // gets only the email, and no card can be saved. 503 when payments are not set up.
+    // The customer's Stripe account (made on their first payment). Paying by a guest link has none:
+    // nobody is logged in, so Stripe gets only the email, and no card can be saved. 503 when payments
+    // are not set up.
+    const customer = String(order.customer) === actor?.id ? actor : await User.findById(order.customer);
     let account = null;
     try {
-      if (order.customer) {
-        const customer = String(order.customer) === actor?.id ? actor : await User.findById(order.customer);
-        account = await StripePaymentAccount.forCustomer(customer);
-      } else {
-        stripeGateway.get();
-      }
+      if (guestOrder) stripeGateway.get();
+      else account = await StripePaymentAccount.forCustomer(customer);
     } catch (err) {
       throw StripePayment.#providerError(err, order);
     }
@@ -97,6 +95,7 @@ export class StripePayment extends Transaction {
       page = await this.#openPage({
         order,
         account,
+        email: customer.email,
         successUrl: StripePayment.returnUrl(successUrl) ?? settings.link('paymentSuccess', { orderId: order.id }),
         cancelUrl: StripePayment.returnUrl(cancelUrl) ?? settings.link('paymentCancelled', { orderId: order.id }),
       });
@@ -256,7 +255,7 @@ export class StripePayment extends Transaction {
 
   // Opens a Stripe Checkout page for the order. Stripe shows the customer's saved cards there and
   // offers to save a new one, so the card form is always Stripe's and never ours.
-  async #openPage({ order, account, successUrl, cancelUrl }) {
+  async #openPage({ order, account, email, successUrl, cancelUrl }) {
     const ids = { orderId: order.id, transactionId: this.id, orderNumber: order.number };
     return stripeGateway.get().checkout.sessions.create(
       {
@@ -270,7 +269,7 @@ export class StripePayment extends Transaction {
         // A guest: only the email; Stripe keeps no customer for it.
         ...(account
           ? { customer: account.stripeCustomerId, saved_payment_method_options: { payment_method_save: 'enabled' } }
-          : { customer_email: order.guest?.email }),
+          : { customer_email: email }),
         // Always in the order's currency (US dollars): no "pay in your own currency" offer, so the
         // amount Stripe reports and any refund are exactly the order's.
         adaptive_pricing: { enabled: false },

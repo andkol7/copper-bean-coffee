@@ -76,13 +76,21 @@ describe('guest orders', () => {
   const order = (body) => request(app).post('/api/v1/orders').send({ items: [{ product: coffee.id, quantity: 2 }], shippingMethodId: shipping.id, ...body });
   const guestOrder = () => order({ email: GUEST, address: ADDRESS });
   const open = (id, token) => request(app).get(`/api/v1/orders/${id}`).set('X-Order-Token', token);
+  const login = (body) => request(app).post('/api/v1/auth/sessions').send(body);
+  const loginWithCode = async (email) => {
+    mailer.outbox.length = 0;
+    await request(app).post('/api/v1/auth/otp').send({ email });
+    return login({ email, code: mailer.outbox[0].text.match(/\b(\d{6})\b/)[1] });
+  };
 
-  it('a guest orders with an email and a typed address, and gets the key to the order once', async () => {
+  it('a guest orders with an email and a typed address: a guest user is made, and the order key comes once', async () => {
     const res = await guestOrder();
     expect(res.status).to.equal(201);
     expect(res.body).to.include({ status: 'pending_payment', totalCents: 3699 });
-    expect(res.body).to.not.have.property('customer');
-    expect(res.body.guest).to.deep.equal({ email: 'guest.buyer@example.com', name: 'Gina Guest' });
+    const guest = await User.findByEmail(GUEST);
+    expect(guest).to.include({ name: 'Gina Guest', role: 'customer', guest: true });
+    expect(res.body.customer).to.equal(guest.id);
+    expect(res.body.statusHistory[0].by).to.equal(guest.id); // placed by the customer
     expect(res.body.shippingAddress).to.include({ city: 'Lviv', country: 'UA' });
     expect(res.body.guestToken).to.equal(Order.guestToken(res.body.id));
     expect((await Product.findById(coffee.id)).stock).to.equal(8); // reserved like any order
@@ -102,7 +110,8 @@ describe('guest orders', () => {
   it('the guest link opens the order; a wrong token is a 404; no token and no login is a 401', async () => {
     const { body } = await guestOrder();
     expect((await open(body.id, body.guestToken)).body.number).to.equal(body.number);
-    expect((await open(body.id, `${body.guestToken.slice(0, -1)}A`)).status).to.equal(404);
+    const wrongLast = body.guestToken.endsWith('A') ? 'B' : 'A'; // always differs from the real one
+    expect((await open(body.id, `${body.guestToken.slice(0, -1)}${wrongLast}`)).status).to.equal(404);
     const other = (await guestOrder()).body;
     expect((await open(body.id, other.guestToken)).status).to.equal(404); // one order's key does not open another
     expect((await request(app).get(`/api/v1/orders/${body.id}`)).status).to.equal(401);
@@ -114,7 +123,7 @@ describe('guest orders', () => {
     const { body } = await guestOrder();
     const res = await request(app).post('/api/v1/payments').set('X-Order-Token', body.guestToken).send({ orderId: body.id });
     expect(res.status).to.equal(201);
-    expect(res.body).to.not.have.property('customer');
+    expect(res.body.customer).to.equal(body.customer);
     expect(res.body).to.not.have.property('paymentAccount');
     const { params } = stripe.created[0];
     expect(params.customer_email).to.equal('guest.buyer@example.com');
@@ -131,48 +140,65 @@ describe('guest orders', () => {
     expect((await TransactionCollection.findOne()).details.card).to.include({ brand: 'visa', last4: '4242' });
   });
 
-  describe('joining guest orders to an account', () => {
-    const login = (body) => request(app).post('/api/v1/auth/sessions').send(body);
-    const loginWithCode = async (email) => {
-      mailer.outbox.length = 0;
-      await request(app).post('/api/v1/auth/otp').send({ email });
-      return login({ email, code: mailer.outbox[0].text.match(/\b(\d{6})\b/)[1] });
-    };
+  it('one email, one customer: the next guest order joins the same guest; a refused order makes no guest', async () => {
+    const first = (await guestOrder()).body;
+    const second = (await order({ email: 'guest.buyer@example.com', address: { ...ADDRESS, name: 'Gina G.' } })).body;
+    expect(second.customer).to.equal(first.customer);
+    expect(await UserCollection.countDocuments({ email: 'guest.buyer@example.com' })).to.equal(1);
+    expect((await User.findById(first.customer)).name).to.equal('Gina Guest'); // the first name stays
 
-    it('a password login does not join them: registering with an email proves nothing', async () => {
-      const { body } = await guestOrder();
-      await new User({ email: GUEST, name: 'Somebody', password: PASSWORD }).create();
-      const res = await login({ email: GUEST, password: PASSWORD });
-      expect(res.status).to.equal(201);
-      expect((await OrderCollection.findById(body.id)).customer).to.equal(undefined);
+    const refused = await order({ email: 'nobody@example.com', address: { ...ADDRESS, country: 'PL' } }); // no delivery there
+    expect(refused.status).to.equal(400);
+    expect(await User.findByEmail('nobody@example.com')).to.equal(null);
+  });
+
+  it('two guest orders at the same moment with a new email make one guest, not two', async () => {
+    const both = await Promise.all([guestOrder(), guestOrder()]);
+    expect(both.map((r) => r.status)).to.deep.equal([201, 201]);
+    expect(both[0].body.customer).to.equal(both[1].body.customer);
+  });
+
+  it('the email of an account: the order is theirs, its email links to the order page (they can log in)', async () => {
+    const owner = await new User({ email: GUEST, name: 'Gina Account', password: PASSWORD }).create();
+    const { body } = await guestOrder();
+    expect(body.customer).to.equal(owner.id);
+    expect(body.guestToken).to.be.a('string'); // this page still opens it without a login
+    expect(mailer.outbox[0].text).to.include(`/order?id=${body.id}`);
+    expect(mailer.outbox[0].text).to.not.include('#token=');
+    const mine = await request(app).get('/api/v1/orders').set('Authorization', `Bearer ${(await login({ email: GUEST, password: PASSWORD })).body.accessToken}`);
+    expect(mine.body.items.map((o) => o.number)).to.deep.equal([body.number]);
+  });
+
+  describe('a guest becoming an account', () => {
+    it('registering with a guest email is refused: it proves nothing about the email', async () => {
+      await guestOrder();
+      const res = await request(app).post('/api/v1/users').send({ email: GUEST, name: 'Somebody', password: PASSWORD });
+      expect(res.status).to.equal(409);
+      expect(res.body.error.message).to.include('Log in with a code');
+      expect((await login({ email: GUEST, password: PASSWORD })).status).to.equal(401); // a guest has no password
     });
 
-    it('logging in with an email code proves the email: the orders and their payments join the account', async () => {
+    it('logging in with an email code turns the guest into an account with the orders, and a first password is set without a current one', async () => {
       const { body } = await guestOrder();
-      await request(app).post('/api/v1/payments').set('X-Order-Token', body.guestToken).send({ orderId: body.id });
-      const user = await new User({ email: GUEST, name: 'Gina', password: PASSWORD }).create();
-
       const res = await loginWithCode(GUEST);
       expect(res.status).to.equal(201);
       expect(res.body.user.emailVerifiedAt).to.be.a('string');
-      expect(String((await OrderCollection.findById(body.id)).customer)).to.equal(user.id);
-      expect(String((await TransactionCollection.findOne({ order: body.id })).customer)).to.equal(user.id);
+      expect(res.body.user).to.not.have.property('guest');
+      const token = res.body.accessToken;
 
-      const mine = await request(app).get('/api/v1/orders').set('Authorization', `Bearer ${res.body.accessToken}`);
+      const mine = await request(app).get('/api/v1/orders').set('Authorization', `Bearer ${token}`);
       expect(mine.body.items.map((o) => o.number)).to.deep.equal([body.number]);
       expect((await open(body.id, body.guestToken)).status).to.equal(200); // the old link still works
 
-      // Later guest orders with the same email join at the next login, a password one too now.
-      const later = (await guestOrder()).body;
-      await login({ email: GUEST, password: PASSWORD });
-      expect(String((await OrderCollection.findById(later.id)).customer)).to.equal(user.id);
-    });
+      const me = await request(app).get('/api/v1/users/me').set('Authorization', `Bearer ${token}`);
+      expect(me.body.hasPassword).to.equal(false);
+      expect((await request(app).patch('/api/v1/users/me').set('Authorization', `Bearer ${token}`).send({ password: 'my first password' })).status).to.equal(200);
+      expect((await login({ email: GUEST, password: 'my first password' })).status).to.equal(201);
 
-    it('somebody else\'s guest orders stay where they are', async () => {
-      const { body } = await order({ email: 'other@example.com', address: ADDRESS });
-      await new User({ email: GUEST, name: 'Gina', password: PASSWORD }).create();
-      await loginWithCode(GUEST);
-      expect((await OrderCollection.findById(body.id)).customer).to.equal(undefined);
+      // From now on a current password is needed again.
+      const again = (await login({ email: GUEST, password: 'my first password' })).body.accessToken;
+      expect((await request(app).get('/api/v1/users/me').set('Authorization', `Bearer ${again}`)).body.hasPassword).to.equal(true);
+      expect((await request(app).patch('/api/v1/users/me').set('Authorization', `Bearer ${again}`).send({ password: 'another password' })).status).to.equal(400);
     });
   });
 });

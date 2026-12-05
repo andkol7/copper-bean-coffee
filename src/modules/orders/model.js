@@ -10,7 +10,7 @@ import { EmailTemplate } from '../email-templates/model.js';
 import { Product } from '../products/model.js';
 import { settings } from '../settings/model.js';
 import { ShippingMethod } from '../shipping/model.js';
-import { normalizeEmail, User } from '../users/model.js';
+import { User } from '../users/model.js';
 
 // The state machine: from which status to which, and which roles may do it.
 //   pending_payment -> paid       Stripe (the webhook), or an admin by hand (recorded as a manual payment)
@@ -26,8 +26,9 @@ const TRANSITIONS = {
   completed: { refunded: [] },
 };
 
-// An order. Customers place and cancel their own; staff see all and move them along. A guest
-// (no account) orders with an email and a typed address, and opens the order with a guest link.
+// An order. Customers place and cancel their own; staff see all and move them along. Somebody not
+// logged in orders with an email and a typed address: the order goes to the user of that email (a
+// guest user if there is none, see User.forGuestOrder), and opens with a guest link.
 //   POST  /api/v1/orders       { items: [{ product, quantity }], addressId, shippingMethodId, note? }
 //                              guest: { items, email, address: { name, phone, line1, ... }, shippingMethodId }
 //   PATCH /api/v1/orders/:id   { status, note? }
@@ -38,8 +39,8 @@ export class Order extends BaseModel {
 
   // ---------- Placing an order ----------
 
-  // actor: the logged-in customer, or nobody for a guest. A guest's answer carries guestToken once,
-  // for the page to open the order (the same link goes out in the emails).
+  // actor: the logged-in customer, or nobody for a guest checkout. Then the answer carries guestToken
+  // once, for the page to open the order (the same link goes out in a guest's emails).
   async create({ actor } = {}) {
     // What the client sent. None of it is stored as it is: the stored items, shipping and address
     // are copies made below.
@@ -48,6 +49,7 @@ export class Order extends BaseModel {
 
     // Where it goes: one of the customer's saved addresses, or the one a guest typed.
     let address;
+    let customer = actor;
     if (actor) {
       if (!addressId) throw badRequest(settings.message('orderAddressRequired'));
       address = await Address.findOwn(addressId, actor); // 404 for somebody else's address
@@ -55,7 +57,6 @@ export class Order extends BaseModel {
       if (addressId) throw unauthorized(settings.message('authRequired')); // a saved address needs its owner
       if (!email || !typed) throw badRequest(settings.message('guestDetailsRequired'));
       address = typed;
-      this.guest = { email: normalizeEmail(email), name: typed.name };
     }
     const method = await ShippingMethod.findOne({ _id: shippingMethodId, active: true }, { required: false });
     if (!method) throw badRequest(settings.message('shippingUnavailable'));
@@ -66,11 +67,13 @@ export class Order extends BaseModel {
     // Stock is taken first. If anything goes wrong from here on, it is put back.
     const lines = await Order.#reserveStock(wanted);
     try {
+      // The user of a guest checkout, once the order is known to be fine (no guest for a refused one).
+      customer ??= await User.forGuestOrder({ email, name: typed.name });
       const { numberPrefix, numberStart } = settings.orders;
       const subtotalCents = lines.reduce((sum, line) => sum + line.unitPriceCents * line.quantity, 0);
       const shippingCents = method.costFor(subtotalCents);
 
-      this.customer = actor?.id;
+      this.customer = customer.id;
       this.items = lines;
       this.subtotalCents = subtotalCents;
       this.shipping = { method: method.id, name: method.name, priceCents: shippingCents };
@@ -85,7 +88,7 @@ export class Order extends BaseModel {
       };
       this.totalCents = subtotalCents + shippingCents;
       this.status = 'pending_payment';
-      this.statusHistory = [{ status: 'pending_payment', at: new Date(), by: actor?.id }];
+      this.statusHistory = [{ status: 'pending_payment', at: new Date(), by: customer.id }];
       this.payBy = new Date(Date.now() + settings.orders.unpaidExpireMinutes * 60_000);
 
       // The number comes last, once the order is certain to go through, so a refused order
@@ -188,17 +191,16 @@ export class Order extends BaseModel {
   // sent never undoes or breaks the order: the order is the real thing, the email only reports on it.
   async #notify(key, extra = {}) {
     try {
-      // The account's email, or the guest's while the order has no account.
-      const to = this.customer ? await User.findById(this.customer, { required: false }) : this.guest;
+      const to = await User.findById(this.customer, { required: false });
       if (!to || to.deletedAt) return; // a wiped account has no address to write to
-      await EmailTemplate.send(key, { to: to.email, vars: { name: to.name, ...this.#emailVars(), ...extra } });
+      await EmailTemplate.send(key, { to: to.email, vars: { name: to.name, ...this.#emailVars(to), ...extra } });
     } catch (err) {
       console.error(`Email ${key} for order ${this.number} was not sent: ${err.message}`);
     }
   }
 
   // What the order emails can say (the list an admin sees is in SYSTEM_TEMPLATES).
-  #emailVars() {
+  #emailVars(to) {
     const a = this.shippingAddress;
     return {
       number: this.number,
@@ -208,8 +210,8 @@ export class Order extends BaseModel {
       shippingPrice: this.shipping.priceCents ? formatMoney(this.shipping.priceCents) : 'free',
       total: formatMoney(this.totalCents),
       address: [a.name, a.line1, a.line2, `${a.postalCode} ${a.city}, ${a.country}`, a.phone].filter(Boolean).join('\n'),
-      // A guest has no login: their link carries the order's guest token.
-      orderUrl: this.customer ? settings.link('order', { orderId: this.id }) : settings.link('guestOrder', { orderId: this.id, token: Order.guestToken(this.id) }),
+      // A guest cannot log in: their link carries the order's guest token.
+      orderUrl: to.guest ? settings.link('guestOrder', { orderId: this.id, token: Order.guestToken(this.id) }) : settings.link('order', { orderId: this.id }),
     };
   }
 
@@ -315,17 +317,5 @@ export class Order extends BaseModel {
     const given = Buffer.from(String(token ?? ''));
     if (!expected || given.length !== expected.length || !timingSafeEqual(given, expected)) throw notFound('Order');
     return this.findById(id);
-  }
-
-  // A user has proven this email is theirs (see Session): their guest orders join their account,
-  // with the payments of those orders. Returns how many orders joined.
-  static async claimGuestOrders(user) {
-    const { items } = await Order.list({ customer: null, 'guest.email': user.email }, { limit: 100, select: { _id: 1 } });
-    if (items.length === 0) return 0;
-    const ids = items.map((order) => order.id);
-    await Order.updateMany({ _id: { $in: ids }, customer: null }, { $set: { customer: user.id } });
-    const { Transaction } = await import('../transactions/index.js'); // (transactions imports this module)
-    await Transaction.updateMany({ order: { $in: ids }, customer: null }, { $set: { customer: user.id } });
-    return ids.length;
   }
 }

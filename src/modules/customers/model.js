@@ -14,6 +14,7 @@ import { User } from '../users/model.js';
 //   lastOrderAt  when they last ordered
 // The card adds what they bought, the money in more detail, and a timeline of what happened.
 // Editing a customer goes through /api/v1/users (admin); notes are their own module (notes).
+// Guests (who ordered without an account) are users too, with guest: true, so they are here as well.
 export class Customer extends User {
   // GET /api/v1/customers?q=ann. Wiped accounts are left out of the list (see User.delete).
   static listFilter({ q } = {}) {
@@ -54,7 +55,7 @@ export class Customer extends User {
         },
       },
       { $addFields: { stats: { $ifNull: [{ $first: '$stats' }, Customer.#noStats()] } } },
-      { $project: { email: 1, name: 1, phone: 1, createdAt: 1, stats: { orders: 1, spentCents: 1, lastOrderAt: 1 } } },
+      { $project: { email: 1, name: 1, phone: 1, guest: 1, createdAt: 1, stats: { orders: 1, spentCents: 1, lastOrderAt: 1 } } },
       { $sort: sort },
       { $facet: { items: [{ $skip: (page - 1) * limit }, { $limit: limit }], total: [{ $count: 'count' }] } },
     ]);

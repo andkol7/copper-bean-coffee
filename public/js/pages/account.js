@@ -14,19 +14,12 @@ page('My account', async (app) => {
     // Staff work with all orders on their own pages; the account keeps the personal parts.
     session.isStaff
       ? notice(h('span', {}, `You are logged in as ${me.role}. Work pages: `, h('a', { href: '/staff/orders' }, 'orders'), ', ', h('a', { href: '/staff/customers' }, 'customers'), me.role === 'admin' ? [', ', h('a', { href: '/staff/team' }, 'staff'), ', ', h('a', { href: '/staff/emails' }, 'emails')] : '', '.'))
-      : h('section', { id: 'orders' }, h('h2', {}, 'My orders'), await ordersTable(), guestOrdersHint(me)),
+      : h('section', { id: 'orders' }, h('h2', {}, 'My orders'), await ordersTable()),
     h('section', { id: 'addresses' }, h('h2', {}, 'Delivery addresses'), await addressesBlock(me)),
     h('section', { id: 'cards' }, h('h2', {}, 'Saved cards'), await cardsBlock()),
-    h('section', { id: 'profile', class: 'two-columns' }, profileForm(me), passwordForm()),
+    h('section', { id: 'profile', class: 'two-columns' }, profileForm(me), passwordForm(me)),
   );
 });
-
-// Orders placed as a guest with this email join the account once the email is proven: by logging
-// in with an email code (a password alone does not prove the address is yours).
-function guestOrdersHint(me) {
-  if (me.emailVerifiedAt) return null;
-  return h('p', { class: 'muted small' }, 'Ordered as a guest with this email? Log in once with an email code, and those orders join your account.');
-}
 
 // Cards are saved on Stripe's payment page (the "save" tick); here they can be seen and removed.
 // The full number never reaches this shop: Stripe keeps it, we show the brand and last 4 digits.
@@ -221,7 +214,8 @@ function profileForm(me) {
   return form;
 }
 
-function passwordForm() {
+// An account that came from a guest checkout has no password yet: it sets the first one.
+function passwordForm(me) {
   const form = h(
     'form',
     {
@@ -236,10 +230,11 @@ function passwordForm() {
         });
       },
     },
-    h('h3', {}, 'Change the password'),
-    h('label', {}, 'Current password', h('input', { type: 'password', name: 'currentPassword', required: true, autocomplete: 'current-password' })),
+    h('h3', {}, me.hasPassword ? 'Change the password' : 'Set a password'),
+    !me.hasPassword && h('p', { class: 'muted small' }, 'You log in with email codes. A password lets you log in without waiting for an email.'),
+    me.hasPassword && h('label', {}, 'Current password', h('input', { type: 'password', name: 'currentPassword', required: true, autocomplete: 'current-password' })),
     h('label', {}, 'New password (at least 8 characters)', h('input', { type: 'password', name: 'password', required: true, minlength: 8, autocomplete: 'new-password' })),
-    h('button', { type: 'submit' }, 'Change and log in again'),
+    h('button', { type: 'submit' }, me.hasPassword ? 'Change and log in again' : 'Set and log in again'),
   );
   return form;
 }

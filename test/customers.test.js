@@ -46,6 +46,7 @@ describe('customers (CRM)', () => {
 
     const coffee = await new Product({ name: 'Ethiopia', category: 'coffee', priceCents: 1000, stock: 100 }).create();
     const shipping = await new ShippingMethod({ name: 'Standard', priceCents: 500, countries: ['UA'] }).create();
+    Object.assign(placed, { coffee, shipping });
     const addressOf = async (user) =>
       new Address({ name: user.name, phone: '+380 67 123 45 67', line1: '1 Main St', city: 'Kyiv', postalCode: '01001', country: 'UA' }).create({ actor: user });
     const place = async (user, quantity) => {
@@ -127,6 +128,21 @@ describe('customers (CRM)', () => {
       const res = await api('/api/v1/customers', t.manager);
       expect(res.body.items.map((c) => c.name)).to.not.include('Ann');
       expect(res.body.total).to.equal(2);
+    });
+
+    it('a guest checkout is a customer too: marked guest, with stats, a card and notes like anybody', async () => {
+      const address = { name: 'Jim Green', phone: '+380 67 765 43 21', line1: '5 Sadova St', city: 'Lviv', postalCode: '79000', country: 'UA' };
+      const order = await request(app)
+        .post('/api/v1/orders')
+        .send({ items: [{ product: placed.coffee.id, quantity: 1 }], shippingMethodId: placed.shipping.id, email: 'jim@example.com', address });
+      const jim = (await api('/api/v1/customers?q=jim', t.manager)).body.items[0];
+      expect(jim).to.include({ name: 'Jim Green', email: 'jim@example.com', guest: true, id: order.body.customer });
+      expect(jim.stats).to.include({ orders: 1, spentCents: 0 }); // not paid yet
+      const card = await api(`/api/v1/customers/${jim.id}`, t.manager);
+      expect(card.body).to.include({ guest: true });
+      expect(card.body.recentOrders.map((o) => o.number)).to.deep.equal([order.body.number]);
+      const note = await request(app).post('/api/v1/notes').set('Authorization', `Bearer ${t.manager}`).send({ customer: jim.id, text: 'Called about delivery' });
+      expect(note.status).to.equal(201);
     });
 
     it('staff only: a customer gets 403, a guest 401', async () => {

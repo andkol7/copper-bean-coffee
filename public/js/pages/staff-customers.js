@@ -47,7 +47,7 @@ page('Customers', async (app) => {
               h(
                 'tr',
                 {},
-                h('td', {}, h('a', { href: `/staff/customer?id=${c.id}` }, c.name)),
+                h('td', {}, h('a', { href: `/staff/customer?id=${c.id}` }, c.name), c.guest && h('span', { class: 'muted small' }, ' (guest)')),
                 h('td', {}, c.email),
                 h('td', {}, c.stats.orders),
                 h('td', {}, money(c.stats.spentCents)),
@@ -89,6 +89,6 @@ page('Customers', async (app) => {
   );
   sort.addEventListener('change', () => form.requestSubmit());
 
-  render(app, h('h1', {}, 'Customers'), h('p', { class: 'muted' }, 'Spent counts paid, shipped and completed orders.'), form, results);
+  render(app, h('h1', {}, 'Customers'), h('p', { class: 'muted' }, 'Spent is what they paid, less refunds. A guest ordered without an account (no password yet).'), form, results);
   await load();
 });
