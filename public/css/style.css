@@ -178,3 +178,37 @@ a.button:hover { background: var(--accent-dark); }
 .bar.negative { background: var(--bad); }
 .bar.live { opacity: 0.6; }
 .bar-axis { display: flex; justify-content: space-between; margin-top: 4px; }
+
+/* Staff panel: the menu on the left of every /staff/ page */
+.staff-frame { display: grid; grid-template-columns: 170px 1fr; gap: 28px; align-items: start; }
+.staff-frame main { min-width: 0; }
+.sidebar { position: sticky; top: 16px; padding-top: 24px; display: flex; flex-direction: column; gap: 18px; }
+.sidebar-group { display: flex; flex-direction: column; gap: 2px; }
+.sidebar-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 10px 4px; }
+.sidebar a { padding: 6px 10px; border-radius: 8px; text-decoration: none; color: var(--text); }
+.sidebar a:hover { background: #f1eadf; }
+.sidebar a.current { background: var(--surface); border: 1px solid var(--line); color: var(--accent-dark); font-weight: 600; padding: 5px 9px; }
+.sidebar .count { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.75rem; text-align: center; }
+@media (max-width: 720px) {
+  .staff-frame { grid-template-columns: 1fr; gap: 0; }
+  .sidebar { position: static; padding-top: 12px; flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+  .sidebar-title { display: none; }
+  .sidebar-group { flex-direction: row; flex-wrap: wrap; }
+}
+
+/* Catalog and settings pages */
+.page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.page-head h1 { margin: 0; }
+.row-actions { display: flex; gap: 12px; justify-content: flex-end; white-space: nowrap; }
+tr.inactive td { color: var(--muted); }
+.badge.off { background: #eee; color: var(--muted); text-transform: none; }
+.low-stock { color: var(--bad); font-weight: 600; }
+.grid-form .wide { grid-column: 1 / -1; }
+.settings-section { margin-top: 12px; }
+.settings-section > summary { cursor: pointer; font-weight: 700; font-size: 1.05rem; }
+.settings-section > summary .badge { margin-left: 8px; text-transform: none; }
+.settings-section[open] > summary { margin-bottom: 8px; }
+.setting { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.setting.changed { border-left: 3px solid var(--accent); padding-left: 10px; }
+.setting-help { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.setting-group-title { font-weight: 600; margin-top: 8px; }

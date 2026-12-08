@@ -24,6 +24,8 @@ import { products } from './modules/products/controller.js';
 import { productCreate, productListQuery, productUpdate } from './modules/products/schemas.js';
 import { requestLogs } from './modules/request-logs/controller.js';
 import { requestLogListQuery } from './modules/request-logs/schemas.js';
+import { settingsController } from './modules/settings/controller.js';
+import { settingsUpdate } from './modules/settings/schemas.js';
 import { sessions } from './modules/sessions/controller.js';
 import { stripeEvents } from './modules/stripe-events/controller.js';
 import { sessionCreate, sessionDelete } from './modules/sessions/schemas.js';
@@ -107,7 +109,7 @@ export const routes = [
   { method: 'get', path: '/api/v1/messages', auth: 'user', validate: { query: messageListQuery }, handler: messages.list },
   { method: 'post', path: '/api/v1/messages', auth: 'user', rateLimit: 'message', validate: { body: messageCreate }, handler: messages.create },
 
-  // ---------- Reports (staff): money by the day it moved, from daily snapshots ----------
+  // ---------- Reports (staff): money by the hour it moved, counted as things happen ----------
   { method: 'get', path: '/api/v1/reports/sales', auth: 'staff', validate: { query: salesReportQuery }, handler: reports.sales },
 
   // ---------- Notes about customers (staff only; the customer never sees them) ----------
@@ -118,6 +120,10 @@ export const routes = [
 
   // ---------- Request log (admin) ----------
   { method: 'get', path: '/api/v1/request-logs', auth: 'admin', validate: { query: requestLogListQuery }, handler: requestLogs.list },
+
+  // ---------- Shop settings (admin): limits, links and texts; one object, changes apply at once ----------
+  { method: 'get', path: '/api/v1/settings', auth: 'admin', handler: settingsController.get },
+  { method: 'patch', path: '/api/v1/settings', auth: 'admin', validate: { body: settingsUpdate }, handler: settingsController.update },
 
   // ---------- Email templates (admin) ----------
   { method: 'get', path: '/api/v1/email-templates', auth: 'admin', handler: emailTemplates.list },

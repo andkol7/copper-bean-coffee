@@ -234,14 +234,15 @@ try {
   check('the refund entry in the history shows no status (it did not change), the totals show the refunded sum', refundEntry.startsWith('Refunded $5.00') && (await text()).includes('Refunded	−$5.00'));
   // ---------- Staff pages ----------
   section('Staff pages');
-  const adminHeader = await header();
-  check('the admin header has Orders, Customers, Reports and Emails', ['Orders', 'Customers', 'Reports', 'Emails'].every((link) => adminHeader.includes(link)));
+  check('the header only has the way into the staff pages (Inbox); the rest is in their menu', (await header()).includes('Inbox') && !(await header()).includes('Customers'));
 
   // The inbox: the customer's message waits; the admin answers it.
   await page.waitForFunction(() => document.querySelector('#site-header .count')?.textContent === '1', { timeout: 8000 }).catch(() => {});
   check('the header shows one conversation waiting in the Inbox', (await header()).includes('Inbox') && (await page.$eval('#site-header', (e) => e.querySelector('.count')?.textContent)) === '1');
   await go('/staff/inbox');
   await waitText('Do you have decaf?');
+  const menu = await page.$eval('.sidebar', (e) => e.innerText);
+  check('staff pages have the menu on the left, with the admin part, and the page marked', ['Inbox', 'Orders', 'Customers', 'Reports', 'Products', 'Shipping', 'Staff', 'Emails', 'Settings'].every((link) => menu.includes(link)) && (await page.$eval('.sidebar a.current', (e) => e.getAttribute('href'))) === '/staff/inbox');
   check('the inbox lists it as waiting, with the last message', (await text()).includes('Demo Customer') && (await text()).includes('Waiting for us') && (await text()).includes('1 new'));
   await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.click('table.inbox a')]);
   await page.waitForSelector('textarea[name=text]');
@@ -299,6 +300,68 @@ try {
   const reportText = await text();
   check('Reports: money in and out today ($68.00 paid, $5.00 refunded, $63.00 net) and best sellers', reportText.includes('$68.00') && reportText.includes('$5.00') && reportText.includes('$63.00') && reportText.includes('Best sellers'));
   check('the chart has a bar for every day of the period', (await page.$$('.bar-slot')).length === 30);
+
+  // ---------- Catalog: products and shipping ----------
+  await go('/staff/products');
+  await waitText('13 products');
+  check('Products lists the whole catalog, the hidden one marked', (await text()).includes('Kenya AA') && (await text()).includes('hidden') && (await text()).includes('sold out'));
+  await page.click('.page-head button'); // + New product
+  await page.waitForSelector('form.grid-form input[name=name]');
+  await page.type('form.grid-form input[name=name]', 'UI Check Roast');
+  await page.type('form.grid-form input[name=price]', '9.50');
+  await fill('form.grid-form input[name=stock]', '4');
+  await page.click('form.grid-form button[type=submit]');
+  await waitText('UI Check Roast is added (/ui-check-roast)');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  check('a new product is added with a slug made from its name', (await text()).includes('14 products') && (await text()).includes('$9.50'));
+  await page.click('::-p-xpath(//tr[td/a[text()="UI Check Roast"]]//button[text()="Edit"])');
+  await page.waitForSelector('form.grid-form input[name=price]');
+  await fill('form.grid-form input[name=price]', '11');
+  await page.click('form.grid-form button[type=submit]');
+  await waitText('UI Check Roast is saved.');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  check('editing changes the price', (await text()).includes('$11.00') && !(await text()).includes('$9.50'));
+  await page.click('::-p-xpath(//tr[td/a[text()="UI Check Roast"]]//button[text()="Hide"])');
+  await waitText('UI Check Roast is hidden from the shop');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  check('hiding a product marks it and offers to show it again', !!(await page.$('::-p-xpath(//tr[td/a[text()="UI Check Roast"]]//button[text()="Show again"])')));
+
+  await go('/staff/shipping');
+  await waitText('International');
+  check('Shipping lists the methods with prices, free thresholds and countries', (await text()).includes('Standard') && (await text()).includes('$50.00') && (await text()).includes('US, DE, PL, GB'));
+  await page.click('.page-head button'); // + New method
+  await page.waitForSelector('form.grid-form input[name=name]');
+  await page.type('form.grid-form input[name=name]', 'Pickup point');
+  await page.type('form.grid-form input[name=price]', '1.99');
+  await page.type('form.grid-form input[name=countries]', 'ua, pl');
+  await page.click('form.grid-form button[type=submit]');
+  await waitText('Pickup point is saved');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  check('a new method is added, the countries in capitals', (await text()).includes('UA, PL') && (await text()).includes('$1.99'));
+  await page.click('::-p-xpath(//tr[td[contains(., "Pickup point")]]//button[text()="Switch off"])');
+  await waitText('Pickup point is not offered any more');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  check('switching it off keeps it in the list, marked off', !!(await page.$('::-p-xpath(//tr[td[contains(., "Pickup point")]]//button[text()="Switch on"])')));
+
+  // ---------- Settings (admin) ----------
+  await go('/staff/settings');
+  await waitText('Login codes');
+  const settingsText = await text();
+  check('Settings lists the sections, each explained', ['Login codes', 'Orders', 'Website links', 'Texts and messages'].every((part) => settingsText.includes(part)));
+  await page.click('details[data-section=addresses] summary');
+  await fill('#setting-addresses-maxPerUser', '3');
+  await page.click('details[data-section=addresses] button[type=submit]');
+  await waitText('Addresses saved.');
+  const addressesPanel = await page.$eval('details[data-section=addresses]', (e) => e.innerText);
+  check('a saved setting is marked changed, with its default', addressesPanel.includes('1 changed') && addressesPanel.includes('Default: 10'));
+  await page.click('details[data-section=messages] summary');
+  await fill('#setting-messages-notEnoughStock', 'Only {left} of {nmae} left');
+  await page.click('details[data-section=messages] button[type=submit]');
+  await page.waitForSelector('details[data-section=messages] .alert.error');
+  check('a text with an unknown placeholder is refused, naming it', (await page.$eval('details[data-section=messages] .alert.error', (e) => e.innerText)).includes('{nmae}'));
+  await page.click('::-p-xpath(//details[@data-section="addresses"]//button[text()="Use the default"])');
+  await waitText('Max per user is back to the default.');
+  check('"Use the default" puts it back', !(await page.$eval('details[data-section=addresses]', (e) => e.innerText)).includes('changed'));
 
   await go('/staff/emails');
   await waitText('order.paid');

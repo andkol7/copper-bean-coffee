@@ -102,7 +102,7 @@ try {
   section('System');
   await expectStatus('server is up', 200, 'GET', '/health');
   const spec = await expectStatus('API description', 200, 'GET', '/docs/openapi.json');
-  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 54);
+  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 56);
   const nope = await expectStatus('unknown route, JSON error', 404, 'GET', '/api/v1/nothing');
   check('error shape { error: { code, message } }', nope.body?.error?.code === 'not_found');
 
@@ -285,6 +285,17 @@ try {
   check('30 days up to the end of this hour by default, in UTC hours', Date.parse(report.body?.to) - Date.parse(report.body?.from) === 30 * 86_400_000 && report.body?.hours?.every((row) => row.at.endsWith(':00:00.000Z')));
   await expectStatus('a period that ends before it starts', 400, 'GET', '/api/v1/reports/sales?from=2026-02-10T00:00:00Z&to=2026-02-01T00:00:00Z', { token: mgr.accessToken });
   await expectStatus('a customer cannot see reports', 403, 'GET', '/api/v1/reports/sales', { token: demo.accessToken });
+
+  section('Settings (admin)');
+  const described = await expectStatus('the admin reads the settings', 200, 'GET', '/api/v1/settings', { token: admin.accessToken });
+  check('values, defaults, changes and a line per section', described.body?.values?.orders?.numberPrefix === 'CB-' && Object.keys(described.body?.about ?? {}).length === Object.keys(described.body?.defaults ?? {}).length);
+  await expectStatus('a manager cannot', 403, 'GET', '/api/v1/settings', { token: mgr.accessToken });
+  const changed = await expectStatus('the admin changes a limit', 200, 'PATCH', '/api/v1/settings', { token: admin.accessToken, body: { addresses: { maxPerUser: 7 } } });
+  check('the change is listed', changed.body?.changed?.addresses?.maxPerUser === 7);
+  await expectStatus('a text with an unknown placeholder', 400, 'PATCH', '/api/v1/settings', { token: admin.accessToken, body: { messages: { notEnoughStock: 'No {nmae}' } } });
+  await expectStatus('an unknown setting', 400, 'PATCH', '/api/v1/settings', { token: admin.accessToken, body: { otp: { ttl: 5 } } });
+  const back = await expectStatus('back to the default', 200, 'PATCH', '/api/v1/settings', { token: admin.accessToken, body: { addresses: null } });
+  check('addresses are not changed any more (the login limit smoke itself raised stays)', back.body?.changed?.addresses === undefined && back.body?.changed?.rateLimits?.login?.max === 40);
 
   section('Products and shipping (staff)');
   const added = (await expectStatus('add a product', 201, 'POST', '/api/v1/products', { token: mgr.accessToken, body: { name: 'Smoke Roast', category: 'coffee', priceCents: 999, stock: 3 } })).body;

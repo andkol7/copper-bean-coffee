@@ -62,6 +62,8 @@ export const SUMMARIES = {
 
   'GET /api/v1/email-templates': 'All email templates, with the variables each may use (admin)',
   'POST /api/v1/email-templates': 'Add an email template of your own (admin)',
+  'GET /api/v1/settings': 'Shop settings: values now, defaults, what an admin changed (admin)',
+  'PATCH /api/v1/settings': 'Change settings; null puts a value or a section back to its default (admin)',
   'GET /api/v1/email-templates/:key': 'One email template, e.g. order.paid (admin)',
   'PATCH /api/v1/email-templates/:key': "Change a template's subject, text or switch it off (admin)",
   'DELETE /api/v1/email-templates/:key': "Delete a template of your own; the shop's own cannot be deleted (admin)",
