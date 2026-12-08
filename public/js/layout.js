@@ -23,7 +23,7 @@ export function drawHeader() {
           h('a', { href: '/' }, 'Shop'),
           h('a', { href: '/cart' }, `Cart (${cart.count()})`),
           // Work pages, only for staff; the server checks the role again on every request.
-          session.isStaff && [h('a', { href: '/staff/inbox' }, 'Inbox', count()), h('a', { href: '/staff/orders' }, 'Orders'), h('a', { href: '/staff/customers' }, 'Customers')],
+          session.isStaff && [h('a', { href: '/staff/inbox' }, 'Inbox', count()), h('a', { href: '/staff/orders' }, 'Orders'), h('a', { href: '/staff/customers' }, 'Customers'), h('a', { href: '/staff/reports' }, 'Reports')],
           user && !session.isStaff && h('a', { href: '/messages' }, 'Messages', count()),
           session.user?.role === 'admin' && [h('a', { href: '/staff/team' }, 'Staff'), h('a', { href: '/staff/emails' }, 'Emails')],
           user

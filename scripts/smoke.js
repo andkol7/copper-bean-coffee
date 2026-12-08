@@ -102,7 +102,7 @@ try {
   section('System');
   await expectStatus('server is up', 200, 'GET', '/health');
   const spec = await expectStatus('API description', 200, 'GET', '/docs/openapi.json');
-  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 53);
+  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 54);
   const nope = await expectStatus('unknown route, JSON error', 404, 'GET', '/api/v1/nothing');
   check('error shape { error: { code, message } }', nope.body?.error?.code === 'not_found');
 
@@ -277,6 +277,14 @@ try {
   check('still completed, the part is in the history', afterPart.body?.status === 'completed' && afterPart.body?.refundedCents === 1000 && afterPart.body?.statusHistory?.at(-1)?.note === 'Refunded $10.00: One bag arrived torn');
   const spentNow = await expectStatus("the customer's card again", 200, 'GET', `/api/v1/customers/${demo.user.id}`, { token: mgr.accessToken });
   check('spent is less the refund: $23.99', spentNow.body?.stats?.spentCents === 2399);
+
+  section('Reports');
+  const report = await expectStatus('a manager opens the sales report', 200, 'GET', '/api/v1/reports/sales', { token: mgr.accessToken });
+  const totals = report.body?.totals;
+  check('today counts the $33.99 paid by hand and the $10 refund', totals?.paymentsCents >= 3399 && totals?.refundsCents === 1000 && totals?.netCents === totals?.paymentsCents - totals?.refundsCents);
+  check('30 days up to the end of this hour by default, in UTC hours', Date.parse(report.body?.to) - Date.parse(report.body?.from) === 30 * 86_400_000 && report.body?.hours?.every((row) => row.at.endsWith(':00:00.000Z')));
+  await expectStatus('a period that ends before it starts', 400, 'GET', '/api/v1/reports/sales?from=2026-02-10T00:00:00Z&to=2026-02-01T00:00:00Z', { token: mgr.accessToken });
+  await expectStatus('a customer cannot see reports', 403, 'GET', '/api/v1/reports/sales', { token: demo.accessToken });
 
   section('Products and shipping (staff)');
   const added = (await expectStatus('add a product', 201, 'POST', '/api/v1/products', { token: mgr.accessToken, body: { name: 'Smoke Roast', category: 'coffee', priceCents: 999, stock: 3 } })).body;

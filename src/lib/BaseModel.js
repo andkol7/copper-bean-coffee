@@ -166,6 +166,21 @@ export class BaseModel {
     return modifiedCount;
   }
 
+  // Many writes in one round trip (MongoDB bulkWrite: updateOne with upsert, insertOne...), for
+  // jobs that store hundreds of computed rows at once; returns how many were created or changed.
+  static async bulkWrite(operations) {
+    if (operations.length === 0) return 0;
+    const result = await this.schema.bulkWrite(operations, { ordered: false });
+    return result.insertedCount + result.upsertedCount + result.modifiedCount;
+  }
+
+  // updateOne with upsert that also says whether this call created the record:
+  // { record, inserted }. For "find or create" where creating has consequences of its own.
+  static async upsert(filter, update) {
+    const result = await this.schema.findOneAndUpdate(filter, update, { new: true, runValidators: true, upsert: true, includeResultMetadata: true });
+    return { record: this.fromDoc(result.value), inserted: !result.lastErrorObject?.updatedExisting };
+  }
+
   // Finds one record and applies a MongoDB update ($set, $inc...) in a single atomic step.
   // Atomic matters for counters: two parallel requests cannot both read "attempts: 4" and
   // both get a fifth try. upsert: true creates the record if nothing matches the filter.

@@ -6,6 +6,7 @@ import { badRequest, conflict, forbidden, notFound, unauthorized } from '../../l
 import { formatMoney } from '../../lib/template.js';
 import { Address } from '../addresses/model.js';
 import { Counter } from '../counters/model.js';
+import { HourlyStat } from '../hourly-stats/model.js';
 import { EmailTemplate } from '../email-templates/model.js';
 import { Product } from '../products/model.js';
 import { settings } from '../settings/model.js';
@@ -100,6 +101,7 @@ export class Order extends BaseModel {
       await Order.#releaseStock(lines);
       throw err;
     }
+    await HourlyStat.recordOrder(this);
     await this.#notify('order.created', { payWithinMinutes: settings.orders.unpaidExpireMinutes });
     return actor ? this : { ...this.toJSON(), guestToken: Order.guestToken(this.id) };
   }

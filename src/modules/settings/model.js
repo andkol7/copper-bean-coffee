@@ -78,6 +78,13 @@ const DEFAULTS = {
   payments: {
     reconcileMinutes: 5,
   },
+  // Sales reports (module hourly-stats). One record per UTC hour, added to as things happen; the
+  // browser makes its own days of them. A report covers at most maxDays days and lists the
+  // topProducts best sellers.
+  reports: {
+    maxDays: 366,
+    topProducts: 10,
+  },
   // How many saved addresses one customer may keep.
   addresses: {
     maxPerUser: 10,
@@ -139,6 +146,7 @@ const DEFAULTS = {
     // How a staff member signs a message in the email, and the line about the order it is about.
     messageSignature: '{name} from Copper Bean Coffee',
     messageAboutOrder: 'About order {number}.',
+    reportPeriodWrong: 'The period must start no later than it ends, and be at most {max} days long',
   },
 };
 

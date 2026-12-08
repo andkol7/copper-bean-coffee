@@ -56,6 +56,7 @@ export const SUMMARIES = {
   'PATCH /api/v1/conversations/:id': 'Mark as read; staff also change the status or who looks after it',
   'GET /api/v1/messages': "Messages: a customer gets their own, staff name the conversation",
   'POST /api/v1/messages': 'Write a message: a customer to the shop, staff to a customer (also first)',
+  'GET /api/v1/reports/sales': 'Sales for a period (?from=&to= moments, to not included): totals, UTC hours, best sellers (staff)',
   'GET /api/v1/customers': 'Customers with order stats (staff)',
   'GET /api/v1/customers/:id': "A customer's card: stats, recent orders, addresses (staff)",
 
@@ -175,6 +176,7 @@ export function buildOpenApi(list = appRoutes) {
       { name: 'addresses', description: "Each user's saved delivery addresses" },
       { name: 'orders', description: 'Placing and handling orders' },
       { name: 'customers', description: 'The CRM view of customers' },
+      { name: 'reports', description: 'Sales numbers for a period' },
       { name: 'conversations', description: "One conversation per customer with the shop: its state" },
       { name: 'messages', description: 'What the customer and the shop write to each other' },
       { name: 'payments', description: 'Card payments through Stripe Checkout' },

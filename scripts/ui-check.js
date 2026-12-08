@@ -235,7 +235,7 @@ try {
   // ---------- Staff pages ----------
   section('Staff pages');
   const adminHeader = await header();
-  check('the admin header has Orders, Customers and Emails', ['Orders', 'Customers', 'Emails'].every((link) => adminHeader.includes(link)));
+  check('the admin header has Orders, Customers, Reports and Emails', ['Orders', 'Customers', 'Reports', 'Emails'].every((link) => adminHeader.includes(link)));
 
   // The inbox: the customer's message waits; the admin answers it.
   await page.waitForFunction(() => document.querySelector('#site-header .count')?.textContent === '1', { timeout: 8000 }).catch(() => {});
@@ -293,6 +293,12 @@ try {
   await page.click('::-p-xpath(//div[contains(@class,"note")]//button[text()="Delete"])');
   await waitText('No notes yet.');
   check('the note is deleted', !(await text()).includes('no decaf'));
+
+  await go('/staff/reports');
+  await waitText('Best sellers');
+  const reportText = await text();
+  check('Reports: money in and out today ($68.00 paid, $5.00 refunded, $63.00 net) and best sellers', reportText.includes('$68.00') && reportText.includes('$5.00') && reportText.includes('$63.00') && reportText.includes('Best sellers'));
+  check('the chart has a bar for every day of the period', (await page.$$('.bar-slot')).length === 30);
 
   await go('/staff/emails');
   await waitText('order.paid');
@@ -441,6 +447,12 @@ try {
   console.log(`\n  ✘ the run stopped: ${err.message.split('\n')[0]}`);
   // Where it stopped: the lines of this script (or of the page's scripts) in the stack.
   console.log((err.stack ?? '').split('\n').filter((line) => line.includes('ui-check.js') || line.includes('/js/')).slice(0, 3).join('\n'));
+  // What the page showed at that moment.
+  const shown = await browser
+    ?.pages()
+    .then((pages) => pages.at(-1)?.$eval('main', (m) => m.innerText))
+    .catch(() => null);
+  if (shown) console.log(`  The page showed: ${shown.replace(/\s+/g, ' ').slice(0, 300)}`);
 } finally {
   await browser?.close();
   server?.kill();

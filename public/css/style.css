@@ -169,3 +169,12 @@ a.button:hover { background: var(--accent-dark); }
 .nav-links .count { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.75rem; text-align: center; }
 /* Sentences, not labels: no capital on every word. */
 .badge.conversation-open, .badge.conversation-answered, .badge.conversation-closed, .badge.new { text-transform: none; }
+
+/* Sales report: net per day as bars */
+.report-period { grid-template-columns: auto auto auto; justify-content: start; align-items: end; }
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 160px; border-bottom: 1px solid var(--line); }
+.bar-slot { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: 2px; }
+.bar { width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 1px; }
+.bar.negative { background: var(--bad); }
+.bar.live { opacity: 0.6; }
+.bar-axis { display: flex; justify-content: space-between; margin-top: 4px; }

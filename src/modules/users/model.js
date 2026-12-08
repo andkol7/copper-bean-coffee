@@ -5,6 +5,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { hashPassword, verifyPassword } from '../../lib/password.js';
 import { escapeRegex } from '../../lib/validation.js';
 import { Address } from '../addresses/model.js';
+import { HourlyStat } from '../hourly-stats/model.js';
 import { Message } from '../messages/index.js';
 import { Note } from '../notes/model.js';
 import { Order } from '../orders/model.js';
@@ -36,7 +37,9 @@ export class User extends BaseModel {
     if (await User.findByEmail(this.email)) throw conflict(settings.message('emailTaken'));
     this.passwordHash = await hashPassword(this.password);
     delete this.password;
-    return super.create(options);
+    const created = await super.create(options);
+    await HourlyStat.recordCustomer(this);
+    return created;
   }
 
   // A password change by the user themselves needs the current password (a stolen access token
@@ -128,7 +131,9 @@ export class User extends BaseModel {
   // One atomic upsert, so two orders at the same moment cannot make two users for one email.
   static async forGuestOrder({ email, name }) {
     const address = normalizeEmail(email);
-    return this.updateOne({ email: address }, { $setOnInsert: { email: address, name, role: 'customer', guest: true } }, { upsert: true });
+    const { record, inserted } = await this.upsert({ email: address }, { $setOnInsert: { email: address, name, role: 'customer', guest: true } });
+    if (inserted) await HourlyStat.recordCustomer(record);
+    return record;
   }
 
   // null (not 404) when there is no such user: "is this email taken?" is a normal question.

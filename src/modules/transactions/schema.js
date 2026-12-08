@@ -25,6 +25,9 @@ const transactionSchema = new mongoose.Schema(
     // Who moved the money, the same as the payment account's provider. A refund has its payment's.
     provider: { type: String, enum: PAYMENT_PROVIDERS, required: true },
     status: { type: String, enum: TRANSACTION_STATUSES, default: 'pending' },
+    // When it succeeded: the money came in (a payment) or went out (a refund). Sales reports count
+    // money by this day, not by when the payment page was opened (createdAt).
+    settledAt: { type: Date },
     amountCents: {
       type: Number,
       required: true,
@@ -58,6 +61,9 @@ transactionSchema.index(
   { 'details.checkoutSessionId': 1 },
   { unique: true, partialFilterExpression: { 'details.checkoutSessionId': { $type: 'string' } } },
 );
+
+// Sales reports: the money that moved in a period.
+transactionSchema.index({ status: 1, settledAt: 1 });
 
 // From Stripe's refund events: the payment by its PaymentIntent, a refund by Stripe's refund id.
 transactionSchema.index({ 'details.paymentIntentId': 1 }, { partialFilterExpression: { 'details.paymentIntentId': { $type: 'string' } } });

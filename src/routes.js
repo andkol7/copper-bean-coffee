@@ -3,6 +3,8 @@ import { addressCreate, addressUpdate } from './modules/addresses/schemas.js';
 import { conversations } from './modules/conversations/controller.js';
 import { conversationListQuery, conversationUpdate } from './modules/conversations/schemas.js';
 import { customers } from './modules/customers/controller.js';
+import { reports } from './modules/hourly-stats/controller.js';
+import { salesReportQuery } from './modules/hourly-stats/schemas.js';
 import { customerListQuery } from './modules/customers/schemas.js';
 import { messages } from './modules/messages/controller.js';
 import { messageCreate, messageListQuery } from './modules/messages/schemas.js';
@@ -104,6 +106,9 @@ export const routes = [
   { method: 'patch', path: '/api/v1/conversations/:id', auth: 'user', validate: { body: conversationUpdate }, handler: conversations.update },
   { method: 'get', path: '/api/v1/messages', auth: 'user', validate: { query: messageListQuery }, handler: messages.list },
   { method: 'post', path: '/api/v1/messages', auth: 'user', rateLimit: 'message', validate: { body: messageCreate }, handler: messages.create },
+
+  // ---------- Reports (staff): money by the day it moved, from daily snapshots ----------
+  { method: 'get', path: '/api/v1/reports/sales', auth: 'staff', validate: { query: salesReportQuery }, handler: reports.sales },
 
   // ---------- Notes about customers (staff only; the customer never sees them) ----------
   { method: 'get', path: '/api/v1/notes', auth: 'staff', validate: { query: noteListQuery }, handler: notes.list },

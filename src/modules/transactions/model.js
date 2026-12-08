@@ -1,6 +1,7 @@
 import { BaseModel } from '../../lib/BaseModel.js';
 import { conflict, unauthorized } from '../../lib/errors.js';
 import { formatMoney } from '../../lib/template.js';
+import { HourlyStat } from '../hourly-stats/model.js';
 import { Order } from '../orders/model.js';
 import { settings } from '../settings/model.js';
 import { TransactionCollection } from './schema.js';
@@ -124,12 +125,13 @@ export class Transaction extends BaseModel {
   // its webhook and the reconcile job may all report it. Returns what it came to.
   async finishRefund(refund, status, { failure } = {}) {
     if (status !== 'succeeded' && status !== 'failed') return 'pending';
-    const set = { status, ...(failure ? { 'details.failure': failure } : {}) };
+    const set = { status, ...(status === 'succeeded' ? { settledAt: new Date() } : {}), ...(failure ? { 'details.failure': failure } : {}) };
     if (!(await refund.updateIf({ status: 'pending' }, { $set: set }))) return 'already';
     if (status === 'failed') {
       await this.#release(refund.amountCents);
       return 'refund-failed';
     }
+    await HourlyStat.recordRefund(refund);
     const order = await Order.findById(refund.order);
     await order.recordRefund({ amountCents: refund.amountCents, actor: refund.createdBy ? { id: refund.createdBy } : null, reason: refund.reason });
     return 'refunded';

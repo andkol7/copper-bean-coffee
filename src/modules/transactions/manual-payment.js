@@ -1,3 +1,4 @@
+import { HourlyStat } from '../hourly-stats/model.js';
 import { ManualPaymentAccount } from '../payment-accounts/manual.js';
 import { Transaction } from './model.js';
 
@@ -8,19 +9,22 @@ export class ManualPayment extends Transaction {
 
   static async record(order, { actor, note } = {}) {
     const account = await ManualPaymentAccount.forCustomer({ id: order.customer });
-    return new ManualPayment({
+    const payment = await new ManualPayment({
       order: order.id,
       customer: order.customer,
       paymentAccount: account.id,
       provider: ManualPayment.provider,
       type: 'payment',
       status: 'succeeded',
+      settledAt: new Date(),
       amountCents: order.totalCents,
       currency: order.currency,
       createdBy: actor?.id,
       note,
       details: {},
     }).create();
+    await HourlyStat.recordPayment(payment, order);
+    return payment;
   }
 
   // The admin gives the money back themselves (cash, a transfer) and records it here: done at once.

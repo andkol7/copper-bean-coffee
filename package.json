@@ -13,6 +13,7 @@
     "seed": "node scripts/seed.js",
     "migrate": "node scripts/migrate.js",
     "job": "node scripts/job.js",
+    "stats:recount": "node scripts/recount-stats.js",
     "test": "mocha",
     "smoke": "node scripts/smoke.js",
     "check:ui": "node scripts/ui-check.js",

@@ -1,6 +1,8 @@
+import mongoose from 'mongoose';
 import { pathToFileURL } from 'node:url';
 import { config } from '../src/config.js';
 import { connectDb, disconnectDb } from '../src/db.js';
+import { HourlyStat } from '../src/modules/hourly-stats/model.js';
 import { OrderCollection } from '../src/modules/orders/schema.js';
 import { PaymentAccountCollection } from '../src/modules/payment-accounts/schema.js';
 import { TransactionCollection } from '../src/modules/transactions/schema.js';
@@ -71,6 +73,31 @@ export const MIGRATIONS = {
     const indexes = await orders.indexes().catch(() => []);
     if (indexes.some((index) => index.name === 'guest.email_1')) await orders.dropIndex('guest.email_1');
     return `${old.length} guest orders, ${Object.keys(users).length} users`;
+  },
+
+  // 2026-12-08: a succeeded transaction got settledAt (when the money moved), for sales reports.
+  // Older ones take the time of their last change, which for them was the moment they succeeded.
+  'transaction-settled-at': async () => {
+    const result = await TransactionCollection.updateMany({ status: 'succeeded', settledAt: { $exists: false } }, [{ $set: { settledAt: '$updatedAt' } }]);
+    return `${result.modifiedCount} transactions`;
+  },
+
+  // 2026-12-08: sales snapshots are one record per UTC hour now (module hourly-stats). The first
+  // version kept one per Kyiv day in dailystats; that collection goes, the hours are counted again
+  // by the job or by the first report that needs them.
+  'drop-daily-stats': async () => {
+    const found = await mongoose.connection.db.listCollections({ name: 'dailystats' }).toArray();
+    if (found.length === 0) return 'nothing to drop';
+    await mongoose.connection.db.dropCollection('dailystats');
+    return 'dailystats dropped';
+  },
+
+  // 2026-12-08: sales numbers are added to the record of the hour as things happen. Everything
+  // before that is counted once from the data. Safe to run again: it rebuilds the finished hours
+  // from the data, the same as npm run stats:recount.
+  'hourly-stats-from-history': async () => {
+    const first = await HourlyStat.firstEvent();
+    return `${first ? await HourlyStat.recount(first) : 0} hours with sales numbers`;
   },
 };
 
