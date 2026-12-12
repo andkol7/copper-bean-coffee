@@ -83,7 +83,7 @@ export const DEFAULTS = {
     welcome: 'Hello! This is Copper Bean Coffee. To see your orders here and get news about them, link your shop account: press "Connect Telegram" on your account page, or send /link and confirm your email.',
     welcomeBack: 'Hello again, {name}! Your Telegram is linked to the shop account {email}.',
     help: 'Commands:\n/link - link your shop account\n/cancel - stop what you started\n/help - this list\n\nOnce your account is linked, you can see your orders here.',
-    helpLinked: 'Commands:\n/orders - your latest orders\n/order CB-1001 - one order\n/unlink - unlink your shop account\n/help - this list',
+    helpLinked: 'Commands:\n/orders - your latest orders\n/order CB-1001 - one order (or just send its number)\n/unlink - unlink your shop account\n/help - this list',
     // The command menu Telegram shows when you type "/": one command per line, "name - what it does".
     // Applied by `npm run telegram:setup`.
     commands: 'orders - My latest orders\norder - One order, like /order CB-1001\nlink - Link your shop account\nunlink - Unlink your shop account\nhelp - What I can do',
@@ -114,7 +114,6 @@ export const DEFAULTS = {
     orderRefunded: 'Refunded: {amount}',
     orderPayBy: 'Please pay by {payBy}, otherwise the order is cancelled.',
     orderNotFound: 'You have no order {number}. Send /orders to see your orders.',
-    orderNumberNeeded: 'Send the order number like this: /order CB-1001',
     statusPendingPayment: 'waiting for payment',
     statusPaid: 'paid, we are packing it',
     statusShipped: 'on its way',

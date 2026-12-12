@@ -18,7 +18,7 @@ const LATEST_ORDERS = 5;
 // Before a chat is linked to an account, the bot shows nothing private. Linking:
 //   /start <token>   the link from the account page (the person was logged in on the site)
 //   /link            asks for the account's email, emails a code (template telegram.link), waits for it
-// Linked chats get their orders: /orders, /order CB-1001, and the buttons under the messages.
+// Linked chats get their orders: /orders, /order CB-1001 (or just the number), and the buttons under the messages.
 export class TelegramBot {
   static async handle(update) {
     if (update.callback_query) return this.#press(update.callback_query);
@@ -54,6 +54,8 @@ export class TelegramBot {
       }
       if (!command && waiting(chat, 'email')) return this.#takeEmail(chat, text);
       if (!command && waiting(chat, 'code')) return this.#takeCode(chat, text);
+      // People often send just the number ("CB-1001", "1001") instead of the command.
+      if (!command && chat.linked && orderNumber(text)) return this.#orderByNumber(chat, text);
       if (!chat.linked) {
         await chat.send(say('welcome'));
         return 'welcome';
@@ -189,15 +191,14 @@ export class TelegramBot {
     return 'orders';
   }
 
-  // /order CB-1001: only an order of this chat's account.
-  static async #orderByNumber(chat, number) {
+  // /order CB-1001 (or cb1001, #1001, 1001): only an order of this chat's account.
+  // /order alone gives the list to pick from.
+  static async #orderByNumber(chat, text) {
+    if (!text) return this.#orders(chat);
     if (!(await this.#mustBeLinked(chat))) return 'not-linked';
-    if (!number) {
-      await chat.send(say('orderNumberNeeded'));
-      return 'order-number-needed';
-    }
-    const order = await Order.findOne({ number: number.toUpperCase(), customer: chat.user }, { required: false });
-    return this.#showOrder(chat, order, number.toUpperCase());
+    const number = orderNumber(text);
+    const order = number && (await Order.findOne({ number, customer: chat.user }, { required: false }));
+    return this.#showOrder(chat, order, number ?? text.slice(0, 40));
   }
 
   // A press on an order in the list. The id comes from our own button, but it is checked like any
@@ -252,6 +253,16 @@ export class TelegramBot {
 // Is the chat in the middle of linking, at this step? A step older than a login code's lifetime is over.
 function waiting(chat, kind) {
   return chat.step?.kind === kind && Date.now() - new Date(chat.step.at).getTime() < settings.otp.ttlMinutes * 60_000;
+}
+
+// The order number the person meant, written the way the shop writes it ("CB-1001"), or null.
+// Takes "CB-1001", "cb1001", "cb 1001", "#1001" or "1001" with the prefix from settings (CB-).
+function orderNumber(text) {
+  const prefix = settings.orders.numberPrefix.toUpperCase();
+  const letters = prefix.replace(/[^A-Z0-9]/g, '');
+  const compact = text.toUpperCase().replace(/[\s#-]/g, '');
+  const [, digits] = compact.match(new RegExp(`^(?:${letters})?(\\d{1,12})$`)) ?? [];
+  return digits ? prefix + digits : null;
 }
 
 // Buttons under a message: each argument is one row of buttons.

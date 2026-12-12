@@ -288,7 +288,20 @@ describe('telegram: linking a chat to an account', () => {
     expect((await write(ANN_CHAT, '/order cb-1001')).body.outcome).to.equal('order');
     expect(lastReply(ANN_CHAT)).to.include('Order CB-1001: refunded').and.include('Refunded: $33.99');
     expect((await write(ANN_CHAT, '/order CB-1002')).body.outcome).to.equal('order-not-found'); // Bob's
-    expect((await write(ANN_CHAT, '/order')).body.outcome).to.equal('order-number-needed');
+    expect((await write(ANN_CHAT, '/order')).body.outcome).to.equal('orders'); // no number: the list to pick from
+  });
+
+  it('just the order number in a linked chat opens the order', async () => {
+    await linkAnn();
+    await placeOrder(u.ann.id);
+    for (const text of ['CB-1001', 'cb1001', 'cb 1001', '#1001', '1001']) {
+      expect((await write(ANN_CHAT, text)).body.outcome, text).to.equal('order');
+      expect(lastReply(ANN_CHAT)).to.include('Order CB-1001');
+    }
+    expect((await write(ANN_CHAT, '1002')).body.outcome).to.equal('order-not-found');
+    expect(lastReply(ANN_CHAT)).to.include('You have no order CB-1002');
+    expect((await write(ANN_CHAT, 'hello')).body.outcome).to.equal('help');
+    expect((await write(BOB_CHAT, 'CB-1001')).body.outcome).to.equal('welcome'); // not linked: nothing private
   });
 
   it('with an https website the pages open from buttons', async () => {
