@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { config } from '../src/config.js';
 import { mailer } from '../src/lib/mailer.js';
 import { telegramGateway } from '../src/lib/telegram.js';
+import { OrderCollection } from '../src/modules/orders/schema.js';
 import { OtpCodeCollection } from '../src/modules/otp/schema.js';
 import { SessionCollection } from '../src/modules/sessions/schema.js';
 import { settings } from '../src/modules/settings/model.js';
@@ -53,7 +54,7 @@ describe('telegram: linking a chat to an account', () => {
       t[name] = (await request(app).post('/api/v1/auth/sessions').send({ email, password: PASSWORD })).body.accessToken;
     }
   });
-  afterEach(() => Promise.all([UserCollection, SessionCollection, OtpCodeCollection, TelegramChatCollection, TelegramLinkCollection, TelegramUpdateCollection].map((c) => c.deleteMany({}))));
+  afterEach(() => Promise.all([UserCollection, SessionCollection, OtpCodeCollection, OrderCollection, TelegramChatCollection, TelegramLinkCollection, TelegramUpdateCollection].map((c) => c.deleteMany({}))));
 
   // A private message to the bot, as Telegram would deliver it to the webhook.
   const write = (chatId, text, { type = 'private', username = 'ann_tg', id = updateId++ } = {}) =>
@@ -78,7 +79,7 @@ describe('telegram: linking a chat to an account', () => {
 
     const res = await write(ANN_CHAT, `/start ${tokenOf(link.body.url)}`);
     expect(res.body).to.deep.equal({ ok: true, outcome: 'linked-by-link' });
-    expect(lastReply(ANN_CHAT)).to.equal('Done, Ann! This chat is now linked to your shop account ann@example.com.');
+    expect(lastReply(ANN_CHAT)).to.equal(settings.botText('linked', { name: 'Ann', email: 'ann@example.com' }));
     expect((await myChat(t.ann)).body).to.include({ linked: true, username: 'ann_tg', name: 'Ann Tg', blocked: false });
 
     // The same link again (from another chat): used up.
@@ -97,7 +98,8 @@ describe('telegram: linking a chat to an account', () => {
   });
 
   it('linking by a code from the email: the bot asks for the email, the code comes back, the chat is linked', async () => {
-    expect((await write(ANN_CHAT, 'Where is my order?')).body.outcome).to.equal('help');
+    // (the email says what the code is for: linking Telegram, not logging in)
+    expect((await write(ANN_CHAT, 'Where is my order?')).body.outcome).to.equal('welcome');
     expect(lastReply(ANN_CHAT)).to.include('link your shop account'); // nothing private before linking
 
     expect((await write(ANN_CHAT, '/link')).body.outcome).to.equal('ask-email');
@@ -105,6 +107,7 @@ describe('telegram: linking a chat to an account', () => {
     expect((await write(ANN_CHAT, '  ANN@example.com ')).body.outcome).to.equal('code-sent');
     expect(lastReply(ANN_CHAT)).to.equal('If ann@example.com has an account, we have emailed a 6-digit code to it. Send the code here.');
     expect(mailer.outbox.map((m) => m.to)).to.deep.equal(['ann@example.com']);
+    expect(mailer.outbox[0].subject).to.match(/^Your code to link Telegram: \d{6}$/);
     const code = mailer.outbox[0].text.match(/\b(\d{6})\b/)[1];
 
     expect((await write(ANN_CHAT, 'hello')).body.outcome).to.equal('ask-code');
@@ -213,5 +216,137 @@ describe('telegram: linking a chat to an account', () => {
   it('only logged-in people have a chat to ask about', async () => {
     expect((await request(app).get('/api/v1/telegram/chat')).status).to.equal(401);
     expect((await request(app).post('/api/v1/telegram/links')).status).to.equal(401);
+  });
+
+  // ---------- Step 2: the menu and orders ----------
+
+  // A press on an inline button, as Telegram delivers it.
+  const press = (chatId, data, { id = updateId++ } = {}) =>
+    request(app)
+      .post('/api/v1/telegram/webhook')
+      .set('X-Telegram-Bot-Api-Secret-Token', SECRET)
+      .send({ update_id: id, callback_query: { id: `cb${id}`, data, from: { id: chatId, first_name: 'Ann' }, message: { message_id: 1, chat: { id: chatId, type: 'private' } } } });
+  const lastMessage = (chatId) => sent.filter((m) => m.method === 'sendMessage' && m.params.chat_id === chatId).at(-1)?.params;
+  const linkAnn = async () => write(ANN_CHAT, `/start ${tokenOf((await newLink(t.ann)).body.url)}`);
+  let orderNumber;
+  beforeEach(() => {
+    orderNumber = 1001;
+  });
+  const placeOrder = (customer, extra = {}) =>
+    OrderCollection.create({
+      number: `CB-${orderNumber++}`,
+      customer,
+      items: [{ product: customer, name: 'Colombia Huila', unitPriceCents: 1450, quantity: 2 }],
+      subtotalCents: 2900,
+      shipping: { method: customer, name: 'Standard', priceCents: 499 },
+      shippingAddress: { name: 'Ann', phone: '+380670000000', line1: '1 Main St', city: 'Kyiv', postalCode: '01001', country: 'UA' },
+      totalCents: 3399,
+      ...extra,
+    });
+
+  it('help and the menu depend on whether the chat is linked', async () => {
+    await write(ANN_CHAT, '/help');
+    expect(lastReply(ANN_CHAT)).to.include('/link').and.not.include('/orders');
+    expect(lastMessage(ANN_CHAT)).to.not.have.property('reply_markup');
+    expect((await write(ANN_CHAT, '/orders')).body.outcome).to.equal('not-linked');
+
+    await linkAnn();
+    expect(lastMessage(ANN_CHAT).reply_markup.inline_keyboard).to.deep.equal([[{ text: 'My orders', callback_data: 'orders' }]]);
+    await write(ANN_CHAT, 'Hello');
+    expect(lastReply(ANN_CHAT)).to.include('/orders').and.not.include('/link ');
+  });
+
+  it('My orders lists the latest ones as buttons; a press shows one order, only your own', async () => {
+    await linkAnn();
+    expect((await write(ANN_CHAT, '/orders')).body.outcome).to.equal('no-orders');
+    expect(lastReply(ANN_CHAT)).to.include('http://localhost:3000/'); // locally the address goes into the text
+
+    const old = await placeOrder(u.ann._id ?? u.ann.id, { status: 'shipped' });
+    const fresh = await placeOrder(u.ann.id, { payBy: new Date('2026-12-12T21:00:00Z') });
+    const bobs = await placeOrder(u.bob.id);
+
+    expect((await press(ANN_CHAT, 'orders')).body.outcome).to.equal('orders');
+    expect(sent.some((m) => m.method === 'answerCallbackQuery')).to.equal(true); // the button stops spinning
+    const buttons = lastMessage(ANN_CHAT).reply_markup.inline_keyboard.map(([b]) => b);
+    expect(buttons.map((b) => b.callback_data)).to.deep.equal([`order:${fresh.id}`, `order:${old.id}`]); // newest first, Bob's not there
+    expect(buttons[1].text).to.equal('CB-1001 · on its way · $33.99');
+
+    expect((await press(ANN_CHAT, `order:${fresh.id}`)).body.outcome).to.equal('order');
+    const details = lastReply(ANN_CHAT);
+    expect(details).to.include('Order CB-1002: waiting for payment').and.include('2 × Colombia Huila  $29.00').and.include('Total: $33.99');
+    expect(details).to.include('Please pay by 12 Dec 2026, 21:00 UTC');
+    expect(details).to.include(`http://localhost:3000/order?id=${fresh.id}`);
+
+    expect((await press(ANN_CHAT, `order:${bobs.id}`)).body.outcome).to.equal('order-not-found');
+    expect((await press(ANN_CHAT, 'order:not-an-id')).body.outcome).to.equal('order-not-found');
+  });
+
+  it('/order CB-1001 shows one of your orders, in any letter case', async () => {
+    await linkAnn();
+    await placeOrder(u.ann.id, { status: 'refunded', refundedCents: 3399 });
+    await placeOrder(u.bob.id);
+    expect((await write(ANN_CHAT, '/order cb-1001')).body.outcome).to.equal('order');
+    expect(lastReply(ANN_CHAT)).to.include('Order CB-1001: refunded').and.include('Refunded: $33.99');
+    expect((await write(ANN_CHAT, '/order CB-1002')).body.outcome).to.equal('order-not-found'); // Bob's
+    expect((await write(ANN_CHAT, '/order')).body.outcome).to.equal('order-number-needed');
+  });
+
+  it('with an https website the pages open from buttons', async () => {
+    const appUrl = config.APP_URL;
+    config.APP_URL = 'https://shop.example';
+    try {
+      await linkAnn();
+      const order = await placeOrder(u.ann.id);
+      await press(ANN_CHAT, `order:${order.id}`);
+      expect(lastMessage(ANN_CHAT).reply_markup.inline_keyboard[0]).to.deep.equal([{ text: 'Open on the website', url: `https://shop.example/order?id=${order.id}` }]);
+      expect(lastReply(ANN_CHAT)).to.not.include('https://');
+    } finally {
+      config.APP_URL = appUrl;
+    }
+  });
+
+  // ---------- Login codes through Telegram ----------
+
+  const askCode = (email, channel) => request(app).post('/api/v1/auth/otp').send({ email, channel });
+
+  it('a login code can go to the linked Telegram chat; logging in with it does not prove the email', async () => {
+    await linkAnn();
+    const res = await askCode('ann@example.com', 'telegram');
+    expect(res.status).to.equal(201);
+    expect(res.body.message).to.equal(settings.message('otpCodeSentTelegram'));
+    expect(mailer.outbox).to.have.length(0);
+    const code = lastReply(ANN_CHAT).match(/\b(\d{6})\b/)[1];
+    expect(lastReply(ANN_CHAT)).to.include('login code');
+
+    const login = await request(app).post('/api/v1/auth/sessions').send({ email: 'ann@example.com', code });
+    expect(login.status).to.equal(201);
+    expect((await User.findById(u.ann.id)).emailVerifiedAt).to.equal(undefined);
+  });
+
+  it('without a linked chat (or an account) the answer is the same and nothing is sent', async () => {
+    for (const email of ['bob@example.com', 'nobody@example.com']) {
+      const res = await askCode(email, 'telegram');
+      expect(res.status).to.equal(201);
+      expect(res.body.message).to.equal(settings.message('otpCodeSentTelegram'));
+    }
+    expect(sent.filter((m) => m.method === 'sendMessage')).to.have.length(0);
+    expect(mailer.outbox).to.have.length(0);
+    expect(await OtpCodeCollection.countDocuments({ email: 'bob@example.com' })).to.equal(0); // a code nobody got is gone
+  });
+
+  it('a code sent to Telegram cannot link another chat (it does not prove the email)', async () => {
+    await linkAnn();
+    await write(BOB_CHAT, '/link');
+    await write(BOB_CHAT, 'ann@example.com'); // an email code for Ann; Bob cannot read it
+    await settings.update({ otp: { resendCooldownSeconds: 1 } });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await askCode('ann@example.com', 'telegram'); // replaces it with a Telegram code, in Ann's chat
+      const code = lastReply(ANN_CHAT).match(/\b(\d{6})\b/)[1];
+      expect((await write(BOB_CHAT, code)).body.outcome).to.equal('code-wrong');
+      expect(await TelegramChatCollection.findOne({ chatId: BOB_CHAT }).lean()).to.not.have.property('user');
+    } finally {
+      await settings.reset();
+    }
   });
 });

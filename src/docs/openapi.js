@@ -16,7 +16,7 @@ import { routes as appRoutes } from '../routes.js';
 export const SUMMARIES = {
   'GET /health': 'Is the server up',
 
-  'POST /api/v1/auth/otp': 'Email a one-time login code (the same answer for unknown emails)',
+  'POST /api/v1/auth/otp': 'Send a one-time login code by email or to the linked Telegram chat (the same answer for unknown emails)',
   'POST /api/v1/auth/sessions': 'Log in with a password or an email code, or swap a refresh token for a new pair',
   'DELETE /api/v1/auth/sessions': 'Log out: ends the login the refresh token belongs to',
 

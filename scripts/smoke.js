@@ -100,7 +100,7 @@ try {
   server = spawn(process.execPath, ['src/server.js'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (d) => (serverLog += d));
   server.stderr.on('data', (d) => (serverLog += d));
-  for (let i = 0; i < 60 && !serverLog.includes('Server listening'); i++) await sleep(500);
+  for (let i = 0; i < 180 && !serverLog.includes('Server listening'); i++) await sleep(500);
   if (!serverLog.includes('Server listening')) throw new Error('The server did not start:\n' + serverLog);
 
   // ---------- System ----------
@@ -346,6 +346,15 @@ try {
   const started = await expectStatus('/start with the link token', 200, 'POST', '/api/v1/telegram/webhook', { headers: tgHeaders, body: tgUpdate(1, `/start ${new URL(tgLink.body?.url ?? 'http://x').searchParams.get('start')}`) });
   check('the chat is linked to the account', started.body?.outcome === 'linked-by-link' && (await call('GET', '/api/v1/telegram/chat', { token: demo.accessToken })).body?.linked === true);
   check('the same update again is a duplicate', (await call('POST', '/api/v1/telegram/webhook', { headers: tgHeaders, body: tgUpdate(1, '/help') })).body?.outcome === 'duplicate');
+  const tgOutcome = async (update) => (await call('POST', '/api/v1/telegram/webhook', { headers: tgHeaders, body: update })).body?.outcome;
+  check('/orders lists the orders', (await tgOutcome(tgUpdate(2, '/orders'))) === 'orders');
+  check('/order <number> shows one order', (await tgOutcome(tgUpdate(3, `/order ${order.number}`))) === 'order');
+  check('/order with a number that is not theirs', (await tgOutcome(tgUpdate(4, '/order CB-999999'))) === 'order-not-found');
+  const press = { update_id: 5, callback_query: { id: 'cb5', data: `order:${order.id}`, from: { id: 777001, first_name: 'Smoke' }, message: { message_id: 5, date: 0, chat: { id: 777001, type: 'private' } } } };
+  check('pressing an order button shows that order', (await tgOutcome(press)) === 'order');
+  const tgCode = await expectStatus('a login code through Telegram', 201, 'POST', '/api/v1/auth/otp', { body: { email: 'nobody-tg@copperbean.test', channel: 'telegram' } });
+  check('the answer speaks of Telegram and reveals nothing', /Telegram/.test(tgCode.body?.message ?? ''));
+  await expectStatus('an unknown channel', 400, 'POST', '/api/v1/auth/otp', { body: { email: 'nobody-tg@copperbean.test', channel: 'sms' } });
   await expectStatus('unlink from the account page', 204, 'DELETE', '/api/v1/telegram/chat', { token: demo.accessToken });
 
   // ---------- Leaving ----------

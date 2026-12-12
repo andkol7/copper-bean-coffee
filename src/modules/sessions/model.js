@@ -28,6 +28,7 @@ export class Session extends BaseModel {
   #refreshToken;
   #user;
   #family;
+  #codeChannel; // where the login code was sent: email or telegram
 
   async create() {
     // Take the login data off the record, so none of it (a password!) is saved with the session.
@@ -38,7 +39,8 @@ export class Session extends BaseModel {
     else if (code) await this.#checkCode(email, code);
     else if (password) await this.#checkPassword(email, password);
     if (!this.#user) throw unauthorized(settings.message('loginFailed'));
-    if (code) this.#user = await this.#user.proveEmail(); // a code from the email proves the email
+    // A code that came by email proves the email is theirs; one sent to Telegram does not.
+    if (code && this.#codeChannel === 'email') this.#user = await this.#user.proveEmail();
 
     this.#refreshToken = randomBytes(32).toString('base64url');
     this.user = this.#user.id;
@@ -67,7 +69,11 @@ export class Session extends BaseModel {
   }
 
   async #checkCode(email, code) {
-    if (await Otp.verify(email, code)) this.#user = await User.findByEmail(email);
+    const used = await Otp.verify(email, code);
+    if (used) {
+      this.#user = await User.findByEmail(email);
+      this.#codeChannel = used.channel ?? 'email';
+    }
     // Logging in with the code also lifts a password lock.
     if (this.#user) await PasswordFailure.clear(email);
   }

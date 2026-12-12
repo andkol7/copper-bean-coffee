@@ -18,7 +18,8 @@
     "smoke": "node scripts/smoke.js",
     "check:ui": "node scripts/ui-check.js",
     "stripe:listen": "stripe listen --forward-to localhost:3000/api/v1/stripe/webhook --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,charge.refund.updated",
-    "telegram:poll": "node scripts/telegram-poll.js"
+    "telegram:poll": "node scripts/telegram-poll.js",
+    "telegram:setup": "node scripts/telegram-setup.js"
   },
   "license": "UNLICENSED",
   "dependencies": {

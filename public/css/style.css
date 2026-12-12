@@ -212,3 +212,5 @@ tr.inactive td { color: var(--muted); }
 .setting.changed { border-left: 3px solid var(--accent); padding-left: 10px; }
 .setting-help { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .setting-group-title { font-weight: 600; margin-top: 8px; }
+button.secondary { background: var(--surface); color: var(--accent-dark); border: 1px solid var(--accent); }
+button.secondary:hover:not(:disabled) { background: #f1eadf; }

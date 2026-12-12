@@ -57,6 +57,8 @@ export const DEFAULTS = {
     paymentCancelled: '{appUrl}/order?id={orderId}&payment=cancelled',
     // Where a customer reads and answers the shop's messages (the link in every message email).
     messages: '{appUrl}/messages',
+    // The shop's front page (the bot's "Open the shop" button).
+    shop: '{appUrl}/',
   },
   // Payments: how often the job reconcile-payments asks Stripe about payments still open, in case a
   // webhook was lost (or the server was down when it came).
@@ -80,9 +82,13 @@ export const DEFAULTS = {
   bot: {
     welcome: 'Hello! This is Copper Bean Coffee. To see your orders here and get news about them, link your shop account: press "Connect Telegram" on your account page, or send /link and confirm your email.',
     welcomeBack: 'Hello again, {name}! Your Telegram is linked to the shop account {email}.',
-    help: 'Commands:\n/link - link your shop account\n/unlink - unlink it\n/cancel - stop what you started\n/help - this list',
+    help: 'Commands:\n/link - link your shop account\n/cancel - stop what you started\n/help - this list\n\nOnce your account is linked, you can see your orders here.',
+    helpLinked: 'Commands:\n/orders - your latest orders\n/order CB-1001 - one order\n/unlink - unlink your shop account\n/help - this list',
+    // The command menu Telegram shows when you type "/": one command per line, "name - what it does".
+    // Applied by `npm run telegram:setup`.
+    commands: 'orders - My latest orders\norder - One order, like /order CB-1001\nlink - Link your shop account\nunlink - Unlink your shop account\nhelp - What I can do',
     linkExpired: 'This link has expired or was already used. Get a new one on your account page, or send /link.',
-    linked: 'Done, {name}! This chat is now linked to your shop account {email}.',
+    linked: 'Done, {name}! This chat is now linked to your shop account {email}. Press "My orders" or send /orders to see your orders.',
     alreadyLinked: 'This chat is already linked to {email}. Send /unlink first to link another account.',
     askEmail: 'Send the email of your shop account. We will email you a code to confirm it is yours.',
     notAnEmail: 'That does not look like an email. Send it like ann@example.com, or /cancel.',
@@ -92,9 +98,29 @@ export const DEFAULTS = {
     cooldown: 'Please wait {seconds} s before asking for a new code.',
     tooManyCodes: 'You have asked for too many codes. Please try again in an hour.',
     failed: 'Something went wrong on our side. Please try again in a few minutes.',
+    // The login code asked for on the login page with "Send to Telegram".
+    loginCode: 'Your Copper Bean Coffee login code: {code}\nIt works once, for {ttlMinutes} minutes. Never share it: we will never ask you for it. If you did not ask for it, ignore this message.',
     cancelled: 'Stopped. Send /help to see what I can do.',
     unlinked: 'This chat is not linked to a shop account any more.',
     notLinked: 'This chat is not linked to a shop account. Send /link to link one.',
+    buttonOrders: 'My orders',
+    buttonSite: 'Open on the website',
+    buttonShop: 'Open the shop',
+    ordersTitle: 'Your latest orders. Press one to see it:',
+    noOrders: 'You have no orders yet.',
+    // The button of one order in the list.
+    orderButton: '{number} · {status} · {total}',
+    orderDetails: 'Order {number}: {status}\nPlaced {date}\n\n{items}\n\nItems: {subtotal}\nDelivery ({shippingName}): {shippingPrice}\nTotal: {total}',
+    orderRefunded: 'Refunded: {amount}',
+    orderPayBy: 'Please pay by {payBy}, otherwise the order is cancelled.',
+    orderNotFound: 'You have no order {number}. Send /orders to see your orders.',
+    orderNumberNeeded: 'Send the order number like this: /order CB-1001',
+    statusPendingPayment: 'waiting for payment',
+    statusPaid: 'paid, we are packing it',
+    statusShipped: 'on its way',
+    statusCompleted: 'delivered',
+    statusCancelled: 'cancelled',
+    statusRefunded: 'refunded',
     replaced: 'Your shop account {email} was linked to another Telegram chat, so this one is not linked any more.',
   },
   // How many saved addresses one customer may keep.
@@ -105,6 +131,7 @@ export const DEFAULTS = {
     // The same answer whether the email is registered or not, so it cannot be used
     // to find out who has an account.
     otpCodeSent: 'If this email is registered, a login code has been sent to it.',
+    otpCodeSentTelegram: 'If this email is registered and linked to Telegram, a login code has been sent to the Telegram chat.',
     otpCooldown: 'Wait {seconds} s before asking for a new code',
     // One message for a wrong email, password or code: never say which part was wrong.
     loginFailed: 'Wrong email, password or code',
@@ -126,7 +153,7 @@ export const DEFAULTS = {
     guestDetailsRequired: 'Without an account, send your email and the delivery address',
     emailTaken: 'This email already has an account. Log in with your password, or with a code sent to the email.',
     templateInUse: 'The shop sends this email: change it or switch it off, but it cannot be deleted',
-    templateMustStayActive: 'Logging in with an email code needs this email: it cannot be switched off',
+    templateMustStayActive: 'The shop needs this email to send login or Telegram codes: it cannot be switched off',
     templateUnknownPlaceholders: 'Unknown placeholders: {unknown}. This email can use: {allowed}',
     cancelledByCustomer: 'you cancelled it',
     cancelledByShop: 'the shop cancelled it',

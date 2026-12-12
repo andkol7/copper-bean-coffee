@@ -1,21 +1,28 @@
-import { email as emailSchema, otpCode } from '../../lib/validation.js';
+import { telegramGateway } from '../../lib/telegram.js';
+import { email as emailSchema, objectId, otpCode } from '../../lib/validation.js';
+import { Order } from '../orders/model.js';
 import { Otp } from '../otp/model.js';
 import { settings } from '../settings/model.js';
 import { User } from '../users/model.js';
 import { TelegramLink } from './link.js';
 import { TelegramChat } from './model.js';
+import { orderButton, orderText, siteLink } from './order-view.js';
 
 const say = (name, vars) => settings.botText(name, vars);
 const HOUR_MS = 3_600_000;
+const LATEST_ORDERS = 5;
 
-// What the bot does with a message. Returns a short outcome ('linked-by-code', 'help'...) that the
-// webhook answers with and the update log keeps, which makes the bot easy to test and to debug.
+// What the bot does with a message or a button press. Returns a short outcome ('linked-by-code',
+// 'orders'...) that the webhook answers with and the update log keeps: easy to test and to debug.
 //
 // Before a chat is linked to an account, the bot shows nothing private. Linking:
 //   /start <token>   the link from the account page (the person was logged in on the site)
-//   /link            asks for the account's email, emails a login code, waits for the code
+//   /link            asks for the account's email, emails a code (template telegram.link), waits for it
+// Linked chats get their orders: /orders, /order CB-1001, and the buttons under the messages.
 export class TelegramBot {
   static async handle(update) {
+    if (update.callback_query) return this.#press(update.callback_query);
+
     const message = update.message;
     if (!message?.text) return 'ignored'; // edits, photos, stickers...
     // Private chats only: in a group, other people would read the answers.
@@ -26,34 +33,62 @@ export class TelegramBot {
     // "/start abc", or "/start@DemoCoffeeStoreBot abc" (Telegram adds the bot name in some clients).
     const [, command, argument = ''] = text.match(/^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/) ?? [];
 
-    try {
+    return this.#safely(chat, update, async () => {
       switch (command) {
         case 'start':
-          return await this.#start(chat, argument.trim());
+          return this.#start(chat, argument.trim());
         case 'link':
-          return await this.#askEmail(chat);
+          return this.#askEmail(chat);
         case 'unlink':
-          return await this.#unlink(chat);
+          return this.#unlink(chat);
+        case 'orders':
+          return this.#orders(chat);
+        case 'order':
+          return this.#orderByNumber(chat, argument.trim());
         case 'cancel':
           await chat.setStep(null);
-          await chat.send(say('cancelled'));
+          await chat.send(say('cancelled'), menu(chat));
           return 'cancelled';
         case 'help':
-          await chat.send(say('help'));
-          return 'help';
+          return this.#help(chat);
       }
-      if (!command && waiting(chat, 'email')) return await this.#takeEmail(chat, text);
-      if (!command && waiting(chat, 'code')) return await this.#takeCode(chat, text);
-      await chat.send(chat.linked ? say('help') : say('welcome'));
-      return 'help';
+      if (!command && waiting(chat, 'email')) return this.#takeEmail(chat, text);
+      if (!command && waiting(chat, 'code')) return this.#takeCode(chat, text);
+      if (!chat.linked) {
+        await chat.send(say('welcome'));
+        return 'welcome';
+      }
+      return this.#help(chat);
+    });
+  }
+
+  // A press on an inline button: its callback_data is "orders" or "order:<id>".
+  static async #press(press) {
+    // Telegram shows a spinner on the button until it is answered; answer at once, whatever happens next.
+    await telegramGateway.call('answerCallbackQuery', { callback_query_id: press.id }).catch(() => {});
+    if (press.message?.chat?.type !== 'private') return 'ignored';
+    const chat = await TelegramChat.fromMessage({ from: press.from, chat: press.message.chat });
+    return this.#safely(chat, { update_id: press.id }, async () => {
+      if (press.data === 'orders') return this.#orders(chat);
+      const [, id] = String(press.data).match(/^order:(.+)$/) ?? [];
+      if (id) return this.#orderById(chat, id);
+      return 'ignored';
+    });
+  }
+
+  // The person always gets an answer and Telegram always gets a 200: an error here would make
+  // Telegram send the same update again and again (and, say, email another code each time).
+  static async #safely(chat, update, work) {
+    try {
+      return await work();
     } catch (err) {
-      // The person gets an answer, and Telegram gets a 200: an error here would make Telegram send
-      // the same update again and again (and, say, email another code each time).
       console.error(`Telegram update ${update.update_id} failed: ${err.message}`);
       await chat.send(say('failed'));
       return 'failed';
     }
   }
+
+  // ---------- Linking ----------
 
   // /start: opened from the account page (with a token), or just Start in the bot.
   static async #start(chat, token) {
@@ -67,14 +102,14 @@ export class TelegramBot {
       return this.#link(chat, user, 'linked-by-link');
     }
     const user = chat.linked && (await User.findById(chat.user, { required: false }));
-    await chat.send(user ? say('welcomeBack', { name: user.name, email: user.email }) : say('welcome'));
+    await chat.send(user ? say('welcomeBack', { name: user.name, email: user.email }) : say('welcome'), menu(chat));
     return 'welcome';
   }
 
   static async #askEmail(chat) {
     if (chat.linked) {
       const user = await User.findById(chat.user, { required: false });
-      await chat.send(say('alreadyLinked', { email: user?.email ?? '' }));
+      await chat.send(say('alreadyLinked', { email: user?.email ?? '' }), menu(chat));
       return 'already-linked';
     }
     await chat.setStep({ kind: 'email' });
@@ -82,8 +117,8 @@ export class TelegramBot {
     return 'ask-email';
   }
 
-  // The email: a login code is emailed to it, exactly as on the login page, so the answer is the
-  // same whether there is such an account or not.
+  // The email: a code is emailed to it, exactly as on the login page, so the answer is the same
+  // whether there is such an account or not. The email says it is for linking Telegram.
   static async #takeEmail(chat, text) {
     const parsed = emailSchema.safeParse(text);
     if (!parsed.success) {
@@ -95,7 +130,7 @@ export class TelegramBot {
       return 'too-many-codes';
     }
     try {
-      await new Otp({ email: parsed.data }).create();
+      await new Otp({ email: parsed.data }).create({ template: 'telegram.link' });
     } catch (err) {
       if (err.status !== 429) throw err;
       await chat.send(say('cooldown', { seconds: err.retryAfterSeconds ?? settings.otp.resendCooldownSeconds }));
@@ -113,7 +148,9 @@ export class TelegramBot {
       return 'ask-code';
     }
     const { email } = chat.step;
-    const user = (await Otp.verify(email, text)) && (await User.findByEmail(email));
+    // Only a code that went by email proves the email (not one asked for with "Send to Telegram").
+    const used = await Otp.verify(email, text);
+    const user = used?.channel === 'email' && (await User.findByEmail(email));
     if (!user) {
       await chat.send(say('codeWrong'));
       return 'code-wrong';
@@ -134,8 +171,63 @@ export class TelegramBot {
 
   static async #link(chat, user, outcome) {
     const linked = await chat.linkTo(user);
-    await linked.send(say('linked', { name: user.name, email: user.email }));
+    await linked.send(say('linked', { name: user.name, email: user.email }), menu(linked));
     return outcome;
+  }
+
+  // ---------- Orders (linked chats only) ----------
+
+  static async #orders(chat) {
+    if (!(await this.#mustBeLinked(chat))) return 'not-linked';
+    const { items } = await Order.list({ customer: chat.user }, { limit: LATEST_ORDERS });
+    if (items.length === 0) {
+      const shop = siteLink(say('buttonShop'), settings.link('shop'));
+      await chat.send([say('noOrders'), shop.line].filter(Boolean).join('\n'), shop.button ? keyboard([shop.button]) : {});
+      return 'no-orders';
+    }
+    await chat.send(say('ordersTitle'), keyboard(...items.map((order) => [orderButton(order)])));
+    return 'orders';
+  }
+
+  // /order CB-1001: only an order of this chat's account.
+  static async #orderByNumber(chat, number) {
+    if (!(await this.#mustBeLinked(chat))) return 'not-linked';
+    if (!number) {
+      await chat.send(say('orderNumberNeeded'));
+      return 'order-number-needed';
+    }
+    const order = await Order.findOne({ number: number.toUpperCase(), customer: chat.user }, { required: false });
+    return this.#showOrder(chat, order, number.toUpperCase());
+  }
+
+  // A press on an order in the list. The id comes from our own button, but it is checked like any
+  // input: a well-formed id, and an order of this chat's account.
+  static async #orderById(chat, id) {
+    if (!(await this.#mustBeLinked(chat))) return 'not-linked';
+    const order = objectId.safeParse(id).success ? await Order.findOne({ _id: id, customer: chat.user }, { required: false }) : null;
+    return this.#showOrder(chat, order, '');
+  }
+
+  static async #showOrder(chat, order, number) {
+    if (!order) {
+      await chat.send(say('orderNotFound', { number }));
+      return 'order-not-found';
+    }
+    const site = siteLink(say('buttonSite'), settings.link('order', { orderId: order.id }));
+    const text = [orderText(order), site.line].filter(Boolean).join('\n\n');
+    await chat.send(text, keyboard(...[site.button && [site.button], [{ text: say('buttonOrders'), callback_data: 'orders' }]].filter(Boolean)));
+    return 'order';
+  }
+
+  static async #mustBeLinked(chat) {
+    if (chat.linked) return true;
+    await chat.send(say('notLinked'));
+    return false;
+  }
+
+  static async #help(chat) {
+    await chat.send(chat.linked ? say('helpLinked') : say('help'), menu(chat));
+    return 'help';
   }
 
   // One more email code for this chat, if the hour's limit allows: true, else false. Atomic, so
@@ -160,4 +252,14 @@ export class TelegramBot {
 // Is the chat in the middle of linking, at this step? A step older than a login code's lifetime is over.
 function waiting(chat, kind) {
   return chat.step?.kind === kind && Date.now() - new Date(chat.step.at).getTime() < settings.otp.ttlMinutes * 60_000;
+}
+
+// Buttons under a message: each argument is one row of buttons.
+function keyboard(...rows) {
+  return { reply_markup: { inline_keyboard: rows } };
+}
+
+// The buttons a linked chat gets under the bot's answers.
+function menu(chat) {
+  return chat.linked ? keyboard([{ text: say('buttonOrders'), callback_data: 'orders' }]) : {};
 }

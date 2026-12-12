@@ -99,7 +99,7 @@ describe('otp', () => {
       const newCode = lastCode();
       expect(await OtpCode.countDocuments({ email: EMAIL })).to.equal(1);
       if (oldCode !== newCode) expect(await Otp.verify(EMAIL, oldCode)).to.equal(false);
-      expect(await Otp.verify(EMAIL, newCode)).to.equal(true);
+      expect((await Otp.verify(EMAIL, newCode)).channel).to.equal('email');
     });
 
     it('if the email cannot be sent, the code is removed and the request fails', async () => {
@@ -122,7 +122,7 @@ describe('otp', () => {
     });
 
     it('accepts the right code once, then it is used up', async () => {
-      expect(await Otp.verify(' ANN@example.com', code)).to.equal(true);
+      expect((await Otp.verify(' ANN@example.com', code)).channel).to.equal('email'); // the used code, with where it went
       expect(await Otp.verify(EMAIL, code)).to.equal(false);
       expect(await OtpCode.countDocuments()).to.equal(0);
     });

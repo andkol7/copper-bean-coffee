@@ -30,6 +30,13 @@ export const SYSTEM_TEMPLATES = {
     subject: 'Your Copper Bean login code: {code}',
     text: 'Hi {name},\n\nYour login code is {code}. It works once and expires in {ttlMinutes} minutes.\n\nIf you did not ask for it, just ignore this email.',
   },
+  'telegram.link': {
+    description: 'The code that links a Telegram chat to the account (sent when somebody types the email in the bot)',
+    variables: { name: "the user's name", code: 'the 6-digit code', ttlMinutes: 'minutes the code works' },
+    mustStayActive: true, // without it nobody could link Telegram by email
+    subject: 'Your code to link Telegram: {code}',
+    text: 'Hi {name},\n\nSomebody asked our Telegram bot to link a chat to your Copper Bean Coffee account. If it was you, send this code to the bot: {code}\nIt works once and expires in {ttlMinutes} minutes.\n\nIf it was not you, ignore this email: without the code nothing is linked.',
+  },
   'order.created': {
     description: 'Sent when a customer places an order',
     variables: { ...ORDER_VARIABLES, payWithinMinutes: 'minutes before an unpaid order is cancelled' },

@@ -97,8 +97,9 @@ export async function logInWithPassword(email, password) {
   session.set(await api('POST', '/auth/sessions', { email, password }));
 }
 
-export async function requestCode(email) {
-  return api('POST', '/auth/otp', { email });
+// channel: 'email' or 'telegram' (the chat linked to the account).
+export async function requestCode(email, channel = 'email') {
+  return api('POST', '/auth/otp', { email, channel });
 }
 
 export async function logInWithCode(email, code) {

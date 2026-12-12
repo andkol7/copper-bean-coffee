@@ -72,7 +72,7 @@ try {
   server = spawn(process.execPath, ['src/server.js'], { cwd: PROJECT, env });
   server.stdout.on('data', (d) => (serverLog += d));
   server.stderr.on('data', (d) => (serverLog += d));
-  for (let i = 0; i < 60 && !serverLog.includes('Server listening'); i++) await sleep(500);
+  for (let i = 0; i < 180 && !serverLog.includes('Server listening'); i++) await sleep(500);
 
   browser = await puppeteer.launch({ executablePath: BROWSER, headless: true, args: ['--no-first-run'] });
   const page = await browser.newPage();
@@ -425,6 +425,12 @@ try {
   section('Email code and registration');
   await page.click('#site-header button.link');
   await page.waitForNavigation({ waitUntil: 'networkidle0' }).catch(() => {});
+  await go('/login');
+  await page.click('button[data-tab=code]');
+  await fill('input[name=email]', 'nobody-tg@copperbean.test');
+  await page.click('form button[value=telegram]');
+  await waitText('linked to Telegram');
+  check('"Send to Telegram" asks for the code from Telegram', (await text()).includes('Code from Telegram'));
   await go('/login');
   await page.click('button[data-tab=code]');
   await fill('input[name=email]', DEMO.email);

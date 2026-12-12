@@ -2,7 +2,8 @@ import { logInWithCode, logInWithPassword, register, requestCode, session } from
 import { page } from '../layout.js';
 import { busy, formValues, h, notice, query, render } from '../ui.js';
 
-// Three ways in, as tabs: a password, a one-time code by email, or a new account.
+// Three ways in, as tabs: a password, a one-time code (by email or to the linked Telegram chat),
+// or a new account.
 page('Log in', async (app) => {
   // Back to where the visitor came from, but only to a path on this site. "//evil.com" and "/\evil.com"
   // both mean another website to a browser, so a path may not start with them (no open redirect).
@@ -18,7 +19,7 @@ page('Log in', async (app) => {
   const tabBar = h(
     'div',
     { class: 'tabs', role: 'tablist' },
-    Object.entries({ password: 'Password', code: 'Code by email', register: 'Register' }).map(([key, label]) =>
+    Object.entries({ password: 'Password', code: 'One-time code', register: 'Register' }).map(([key, label]) =>
       h('button', { type: 'button', role: 'tab', 'data-tab': key, onclick: () => show(key) }, label),
     ),
   );
@@ -62,12 +63,19 @@ function passwordForm(done) {
   return form;
 }
 
-// Two steps: ask for a code, then type it in.
+// Two steps: ask for a code (by email, or to the Telegram chat linked to the account), then type it in.
 function codeForm(done) {
   const email = h('input', { type: 'email', name: 'email', required: true, autocomplete: 'email' });
   const code = h('input', { name: 'code', inputmode: 'numeric', pattern: '\\d{6}', maxlength: 6, placeholder: '6 digits', autocomplete: 'one-time-code' });
-  const codeStep = h('div', { class: 'stack', hidden: true }, h('label', {}, 'Code from the email', code), h('button', { type: 'submit' }, 'Log in'));
-  const askButton = h('button', { type: 'submit' }, 'Send me a code');
+  const codeLabel = h('span', {}, 'Code from the email');
+  const codeStep = h('div', { class: 'stack', hidden: true }, h('label', {}, codeLabel, code), h('button', { type: 'submit' }, 'Log in'));
+  // Two submit buttons: the one pressed (event.submitter) says where the code goes.
+  const askButtons = h(
+    'div',
+    { class: 'button-row' },
+    h('button', { type: 'submit', value: 'email' }, 'Send to my email'),
+    h('button', { type: 'submit', value: 'telegram', class: 'secondary' }, 'Send to Telegram'),
+  );
   let sent = false;
 
   const form = h(
@@ -76,15 +84,18 @@ function codeForm(done) {
       class: 'stack',
       onsubmit: (event) => {
         event.preventDefault();
+        const channel = event.submitter?.value === 'telegram' ? 'telegram' : 'email';
         busy(form, async () => {
           if (!sent) {
-            const answer = await requestCode(email.value.trim());
+            const answer = await requestCode(email.value.trim(), channel);
             sent = true;
             email.readOnly = true;
-            askButton.hidden = true;
+            askButtons.hidden = true;
             codeStep.hidden = false;
             code.required = true;
-            form.prepend(notice(`${answer.message} Running locally? The code is printed in the server's terminal.`, 'success'));
+            codeLabel.textContent = channel === 'telegram' ? 'Code from Telegram' : 'Code from the email';
+            const hint = channel === 'telegram' ? ' Telegram must be linked on your account page first.' : ' Running locally? The code is printed in the server\'s terminal.';
+            form.prepend(notice(answer.message + hint, 'success'));
             code.focus();
           } else {
             await logInWithCode(email.value.trim(), code.value.trim());
@@ -94,7 +105,7 @@ function codeForm(done) {
       },
     },
     h('label', {}, 'Email', email),
-    askButton,
+    askButtons,
     codeStep,
   );
   return form;
