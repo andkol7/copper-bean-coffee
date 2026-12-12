@@ -11,6 +11,7 @@ import { Note } from '../notes/model.js';
 import { Order } from '../orders/model.js';
 import { Session } from '../sessions/model.js';
 import { settings } from '../settings/model.js';
+import { TelegramChat } from '../telegram/model.js';
 
 // Same rule as the schema (lowercase, trim), applied to what we search by.
 export const normalizeEmail = (email) => email.trim().toLowerCase();
@@ -86,6 +87,7 @@ export class User extends BaseModel {
     await Address.deleteMany({ user: this.id });
     await Note.forgetCustomer(this.id); // what staff wrote about the person goes with the person
     await Message.forgetCustomer(this.id); // and the conversation with them
+    await TelegramChat.forgetUser(this.id); // their Telegram chat is not linked to anybody any more
 
     if (!(await this.hasHistory())) return super.delete(options);
 
@@ -105,6 +107,14 @@ export class User extends BaseModel {
       },
     );
     return true;
+  }
+
+  // The person has just shown that the email is theirs (a code sent to it came back: a login with a
+  // code, or linking Telegram). Noted once; a guest (somebody who only ordered without an account)
+  // becomes an ordinary account with all their orders. Returns the user as it is now.
+  async proveEmail() {
+    if (this.emailVerifiedAt && !this.guest) return this;
+    return User.updateOne({ _id: this.id }, { $set: { emailVerifiedAt: this.emailVerifiedAt ?? new Date() }, $unset: { guest: 1 } });
   }
 
   // Is there anything that has to keep pointing at this user? Their orders (payments belong to

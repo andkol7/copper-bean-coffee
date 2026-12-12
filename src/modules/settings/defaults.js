@@ -70,6 +70,33 @@ export const DEFAULTS = {
     maxDays: 366,
     topProducts: 10,
   },
+  // Telegram: a link from the account page to the bot works linkMinutes, once.
+  telegram: {
+    linkMinutes: 10,
+    // Email codes one chat may ask for in an hour (so nobody can use the bot to flood inboxes).
+    codesPerHour: 5,
+  },
+  // What the Telegram bot says. Never anything private before the chat is linked to an account.
+  bot: {
+    welcome: 'Hello! This is Copper Bean Coffee. To see your orders here and get news about them, link your shop account: press "Connect Telegram" on your account page, or send /link and confirm your email.',
+    welcomeBack: 'Hello again, {name}! Your Telegram is linked to the shop account {email}.',
+    help: 'Commands:\n/link - link your shop account\n/unlink - unlink it\n/cancel - stop what you started\n/help - this list',
+    linkExpired: 'This link has expired or was already used. Get a new one on your account page, or send /link.',
+    linked: 'Done, {name}! This chat is now linked to your shop account {email}.',
+    alreadyLinked: 'This chat is already linked to {email}. Send /unlink first to link another account.',
+    askEmail: 'Send the email of your shop account. We will email you a code to confirm it is yours.',
+    notAnEmail: 'That does not look like an email. Send it like ann@example.com, or /cancel.',
+    codeSent: 'If {email} has an account, we have emailed a 6-digit code to it. Send the code here.',
+    askCode: 'Send the 6-digit code from the email, or /cancel.',
+    codeWrong: 'That code is wrong or has expired. Try again, or send /link for a new one.',
+    cooldown: 'Please wait {seconds} s before asking for a new code.',
+    tooManyCodes: 'You have asked for too many codes. Please try again in an hour.',
+    failed: 'Something went wrong on our side. Please try again in a few minutes.',
+    cancelled: 'Stopped. Send /help to see what I can do.',
+    unlinked: 'This chat is not linked to a shop account any more.',
+    notLinked: 'This chat is not linked to a shop account. Send /link to link one.',
+    replaced: 'Your shop account {email} was linked to another Telegram chat, so this one is not linked any more.',
+  },
   // How many saved addresses one customer may keep.
   addresses: {
     maxPerUser: 10,
@@ -132,6 +159,8 @@ export const DEFAULTS = {
     messageSignature: '{name} from Copper Bean Coffee',
     messageAboutOrder: 'About order {number}.',
     reportPeriodWrong: 'The period must start no later than it ends, and be at most {max} days long',
+    telegramNotSetUp: 'Telegram is not set up on this server',
+    telegramSecretInvalid: 'This request does not come from Telegram',
     settingUnknownPlaceholders: '{setting}: unknown placeholders {unknown}. It can use: {allowed}',
     settingLinkOutside: "{setting} must start with {appUrl}: links lead to this shop's website",
   },
@@ -149,5 +178,7 @@ export const ABOUT = {
   payments: 'How often payments still open are checked with Stripe, in case a webhook was lost.',
   reports: 'Sales reports: the longest period and how many best sellers are listed.',
   addresses: 'How many delivery addresses one customer may keep.',
+  telegram: 'The Telegram bot: how long a link from the account page works, how many email codes one chat may ask for in an hour.',
+  bot: 'What the Telegram bot says. Words in {braces} are filled in by the shop.',
   messages: 'Short texts the shop shows or sends: errors, notices, notes. Words in {braces} are filled in by the shop.',
 };

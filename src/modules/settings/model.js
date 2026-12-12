@@ -83,6 +83,13 @@ class Settings {
     return render(template, { appUrl: config.APP_URL, ...vars });
   }
 
+  // What the Telegram bot says, filled in: settings.botText('linked', { name, email }).
+  botText(name, vars = {}) {
+    const template = this.bot[name];
+    if (template === undefined) throw new Error(`No bot text "${name}" in settings`);
+    return render(template, vars);
+  }
+
   // A short message with its {placeholders} filled in: settings.message('otpCooldown', { seconds: 42 }).
   message(name, vars = {}) {
     const template = this.messages[name];

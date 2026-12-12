@@ -31,6 +31,7 @@ import { stripeEvents } from './modules/stripe-events/controller.js';
 import { sessionCreate, sessionDelete } from './modules/sessions/schemas.js';
 import { shippingMethods } from './modules/shipping/controller.js';
 import { shippingCreate, shippingListQuery, shippingUpdate } from './modules/shipping/schemas.js';
+import { telegram } from './modules/telegram/controller.js';
 import { me, users } from './modules/users/controller.js';
 import { meUpdate, staffCreate, userListQuery, userRegister, userUpdate } from './modules/users/schemas.js';
 
@@ -131,6 +132,13 @@ export const routes = [
   { method: 'get', path: '/api/v1/email-templates/:key', auth: 'admin', handler: emailTemplates.get },
   { method: 'patch', path: '/api/v1/email-templates/:key', auth: 'admin', validate: { body: emailTemplateUpdate }, handler: emailTemplates.update },
   { method: 'delete', path: '/api/v1/email-templates/:key', auth: 'admin', handler: emailTemplates.remove },
+
+  // ---------- Telegram: my account's chat with the bot, and the bot's webhook ----------
+  { method: 'get', path: '/api/v1/telegram/chat', auth: 'user', handler: telegram.myChat },
+  { method: 'delete', path: '/api/v1/telegram/chat', auth: 'user', handler: telegram.unlinkMyChat },
+  { method: 'post', path: '/api/v1/telegram/links', auth: 'user', handler: telegram.createLink },
+  // Telegram's updates: no login, proven by the secret Telegram sends back in a header (lib/telegram.js).
+  { method: 'post', path: '/api/v1/telegram/webhook', handler: telegram.receive },
 
   // ---------- Payments (Stripe) ----------
   { method: 'post', path: '/api/v1/payments', auth: 'optional', validate: { body: paymentCreate }, handler: payments.create },

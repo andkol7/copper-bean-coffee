@@ -181,6 +181,12 @@ export class BaseModel {
     return { record: this.fromDoc(result.value), inserted: !result.lastErrorObject?.updatedExisting };
   }
 
+  // Finds one record and deletes it in the same atomic step; returns it, or null. For one-time
+  // things (a link token): of two requests with the same token, only one gets it.
+  static async take(filter) {
+    return this.fromDoc(await this.schema.findOneAndDelete(filter));
+  }
+
   // Finds one record and applies a MongoDB update ($set, $inc...) in a single atomic step.
   // Atomic matters for counters: two parallel requests cannot both read "attempts: 4" and
   // both get a fifth try. upsert: true creates the record if nothing matches the filter.

@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { sha256 } from '../../lib/hash.js';
 import jwt from 'jsonwebtoken';
 import { config } from '../../config.js';
 import { PasswordFailure } from './password-failure.js';
@@ -8,9 +9,6 @@ import { tooManyRequests, unauthorized } from '../../lib/errors.js';
 import { Otp } from '../otp/model.js';
 import { settings } from '../settings/model.js';
 import { normalizeEmail, User } from '../users/model.js';
-
-// The refresh token is looked up by this hash, so it has to be deterministic: sha256, not bcrypt.
-const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
 // A login session. Creating one is logging in, by any of three ways:
 //   await new Session({ email, password }).create()
@@ -40,7 +38,7 @@ export class Session extends BaseModel {
     else if (code) await this.#checkCode(email, code);
     else if (password) await this.#checkPassword(email, password);
     if (!this.#user) throw unauthorized(settings.message('loginFailed'));
-    if (code) await this.#emailProven();
+    if (code) this.#user = await this.#user.proveEmail(); // a code from the email proves the email
 
     this.#refreshToken = randomBytes(32).toString('base64url');
     this.user = this.#user.id;
@@ -56,17 +54,6 @@ export class Session extends BaseModel {
     });
 
     return { accessToken: this.#accessToken, refreshToken: this.#refreshToken, user: this.#user };
-  }
-
-  // Logging in with an email code proves the email is theirs: noted once, and a guest (somebody who
-  // only ordered without an account) becomes an ordinary account with all their orders. They can
-  // set a password in their profile later.
-  async #emailProven() {
-    if (this.#user.emailVerifiedAt && !this.#user.guest) return;
-    this.#user = await User.updateOne(
-      { _id: this.#user.id },
-      { $set: { emailVerifiedAt: this.#user.emailVerifiedAt ?? new Date() }, $unset: { guest: 1 } },
-    );
   }
 
   async #checkPassword(email, password) {

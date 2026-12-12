@@ -17,9 +17,63 @@ page('My account', async (app) => {
       : h('section', { id: 'orders' }, h('h2', {}, 'My orders'), await ordersTable()),
     h('section', { id: 'addresses' }, h('h2', {}, 'Delivery addresses'), await addressesBlock(me)),
     h('section', { id: 'cards' }, h('h2', {}, 'Saved cards'), await cardsBlock()),
+    h('section', { id: 'telegram' }, h('h2', {}, 'Telegram'), await telegramBlock()),
     h('section', { id: 'profile', class: 'two-columns' }, profileForm(me), passwordForm(me)),
   );
 });
+
+// Linking the account to a chat with the shop's Telegram bot. "Connect" makes a one-time link
+// (t.me/<bot>?start=<token>); pressing Start in Telegram links that chat to this account. The page
+// then asks every few seconds whether it is linked yet, so it updates by itself.
+async function telegramBlock() {
+  const box = h('div');
+  let waiting = null;
+
+  const draw = async () => {
+    clearInterval(waiting);
+    const chat = await api('GET', '/telegram/chat');
+    if (!chat.bot) {
+      render(box, h('p', { class: 'muted' }, 'Telegram is not set up on this server.'));
+      return;
+    }
+    if (chat.linked) {
+      render(
+        box,
+        h('p', {}, 'Linked to ', h('strong', {}, chat.username ? `@${chat.username}` : chat.name), ` since ${date(chat.linkedAt)}. The bot `,h('a', { href: `https://t.me/${chat.bot}`, target: '_blank', rel: 'noopener' }, `@${chat.bot}`), ' knows it is you.'),
+        chat.blocked && notice('You have blocked the bot in Telegram, so it cannot write to you. Unblock it and send it any message.', 'warning'),
+        h('button', { type: 'button', class: 'link danger', onclick: () => confirm('Unlink your Telegram chat from this account?') && busy(box, async () => { await api('DELETE', '/telegram/chat'); await draw(); }) }, 'Unlink Telegram'),
+      );
+      return;
+    }
+    const connect = h('button', { type: 'button', onclick: () => busy(box, start) }, 'Connect Telegram');
+    render(
+      box,
+      h('p', {}, 'Link your account to our bot ', h('strong', {}, `@${chat.bot}`), ' to see your orders in Telegram. You can also send /link to the bot and confirm your email there.'),
+      h('div', { class: 'button-row' }, connect),
+    );
+  };
+
+  // A link opened by the page after a request would be stopped by the browser's popup blocker,
+  // so the page shows it as a button the person presses.
+  const start = async () => {
+    const link = await api('POST', '/telegram/links');
+    render(
+      box,
+      h('p', {}, 'Open the bot and press ', h('strong', {}, 'Start'), `. The link works until ${date(link.expiresAt)}, once.`),
+      h('div', { class: 'button-row' }, h('a', { class: 'button', href: link.url, target: '_blank', rel: 'noopener' }, 'Open Telegram'), h('button', { type: 'button', class: 'link', onclick: draw }, 'Cancel')),
+      h('p', { class: 'muted small' }, 'Waiting for Telegram…'),
+    );
+    const until = new Date(link.expiresAt).getTime();
+    waiting = setInterval(async () => {
+      if (Date.now() > until) return draw();
+      const chat = await api('GET', '/telegram/chat').catch(() => null);
+      if (chat?.linked) draw();
+    }, 3000);
+  };
+
+  await draw();
+  return box;
+}
 
 // Cards are saved on Stripe's payment page (the "save" tick); here they can be seen and removed.
 // The full number never reaches this shop: Stripe keeps it, we show the brand and last 4 digits.

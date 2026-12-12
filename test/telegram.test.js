@@ -1,0 +1,217 @@
+import { expect } from 'chai';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { config } from '../src/config.js';
+import { mailer } from '../src/lib/mailer.js';
+import { telegramGateway } from '../src/lib/telegram.js';
+import { OtpCodeCollection } from '../src/modules/otp/schema.js';
+import { SessionCollection } from '../src/modules/sessions/schema.js';
+import { settings } from '../src/modules/settings/model.js';
+import { TelegramChatCollection, TelegramLinkCollection, TelegramUpdateCollection } from '../src/modules/telegram/schema.js';
+import { UserCollection } from '../src/modules/users/schema.js';
+import { User } from '../src/modules/users/model.js';
+import { startDb, stopDb } from './helpers/db.js';
+
+const app = createApp();
+const PASSWORD = 'correct horse';
+const SECRET = 'test-webhook-secret-0123456789';
+const ANN_CHAT = 5001;
+const BOB_CHAT = 5002;
+
+describe('telegram: linking a chat to an account', () => {
+  const saved = {};
+  let sent; // what the server sent to Telegram: [{ method, params }]
+  let refuse; // chat ids Telegram answers 403 for (the person blocked the bot)
+  let updateId = 1;
+  const t = {};
+  const u = {};
+
+  before(async () => {
+    await startDb();
+    for (const key of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_BOT_USERNAME', 'TELEGRAM_WEBHOOK_SECRET']) saved[key] = config[key];
+    Object.assign(config, { TELEGRAM_BOT_TOKEN: '123:test-token', TELEGRAM_BOT_USERNAME: 'TestShopBot', TELEGRAM_WEBHOOK_SECRET: SECRET });
+  });
+  after(async () => {
+    Object.assign(config, saved);
+    await stopDb();
+  });
+
+  beforeEach(async () => {
+    sent = [];
+    refuse = new Set();
+    // A fake Bot API: records every call and answers like Telegram does.
+    telegramGateway.fetch = async (url, init) => {
+      const method = url.split('/').at(-1);
+      const params = JSON.parse(init.body);
+      sent.push({ method, params });
+      if (refuse.has(params.chat_id)) return { status: 403, json: async () => ({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }) };
+      return { status: 200, json: async () => ({ ok: true, result: { message_id: sent.length } }) };
+    };
+    for (const [name, extra] of [['ann', {}], ['bob', {}]]) {
+      const email = `${name}@example.com`;
+      u[name] = await new User({ email, name: name[0].toUpperCase() + name.slice(1), password: PASSWORD, ...extra }).create();
+      t[name] = (await request(app).post('/api/v1/auth/sessions').send({ email, password: PASSWORD })).body.accessToken;
+    }
+  });
+  afterEach(() => Promise.all([UserCollection, SessionCollection, OtpCodeCollection, TelegramChatCollection, TelegramLinkCollection, TelegramUpdateCollection].map((c) => c.deleteMany({}))));
+
+  // A private message to the bot, as Telegram would deliver it to the webhook.
+  const write = (chatId, text, { type = 'private', username = 'ann_tg', id = updateId++ } = {}) =>
+    request(app)
+      .post('/api/v1/telegram/webhook')
+      .set('X-Telegram-Bot-Api-Secret-Token', SECRET)
+      .send({ update_id: id, message: { message_id: id, date: 0, text, chat: { id: chatId, type }, from: { id: chatId, first_name: 'Ann', last_name: 'Tg', username } } });
+  const repliesTo = (chatId) => sent.filter((m) => m.method === 'sendMessage' && m.params.chat_id === chatId).map((m) => m.params.text);
+  const lastReply = (chatId) => repliesTo(chatId).at(-1);
+  const myChat = (token) => request(app).get('/api/v1/telegram/chat').set('Authorization', `Bearer ${token}`);
+  const newLink = (token) => request(app).post('/api/v1/telegram/links').set('Authorization', `Bearer ${token}`);
+  const tokenOf = (url) => new URL(url).searchParams.get('start');
+
+  it('a link from the account page links the chat whose Start it was; it works once', async () => {
+    expect((await myChat(t.ann)).body).to.deep.equal({ bot: 'TestShopBot', linked: false });
+
+    const link = await newLink(t.ann);
+    expect(link.status).to.equal(201);
+    expect(link.body.url).to.match(/^https:\/\/t\.me\/TestShopBot\?start=[\w-]{32}$/);
+    expect(new Date(link.body.expiresAt) - Date.now()).to.be.closeTo(settings.telegram.linkMinutes * 60_000, 5000);
+    expect(await TelegramLinkCollection.findOne({ tokenHash: tokenOf(link.body.url) })).to.equal(null); // only the hash is stored
+
+    const res = await write(ANN_CHAT, `/start ${tokenOf(link.body.url)}`);
+    expect(res.body).to.deep.equal({ ok: true, outcome: 'linked-by-link' });
+    expect(lastReply(ANN_CHAT)).to.equal('Done, Ann! This chat is now linked to your shop account ann@example.com.');
+    expect((await myChat(t.ann)).body).to.include({ linked: true, username: 'ann_tg', name: 'Ann Tg', blocked: false });
+
+    // The same link again (from another chat): used up.
+    expect((await write(BOB_CHAT, `/start ${tokenOf(link.body.url)}`)).body.outcome).to.equal('link-expired');
+    expect(await TelegramChatCollection.findOne({ chatId: BOB_CHAT }).lean()).to.not.have.property('user');
+  });
+
+  it('an expired, unknown or replaced link links nothing', async () => {
+    const first = tokenOf((await newLink(t.ann)).body.url);
+    const second = tokenOf((await newLink(t.ann)).body.url); // a new link replaces the first
+    expect((await write(ANN_CHAT, `/start ${first}`)).body.outcome).to.equal('link-expired');
+    expect((await write(ANN_CHAT, '/start not-a-real-token')).body.outcome).to.equal('link-expired');
+    await TelegramLinkCollection.updateMany({}, { expiresAt: new Date(Date.now() - 1000) });
+    expect((await write(ANN_CHAT, `/start ${second}`)).body.outcome).to.equal('link-expired');
+    expect((await myChat(t.ann)).body.linked).to.equal(false);
+  });
+
+  it('linking by a code from the email: the bot asks for the email, the code comes back, the chat is linked', async () => {
+    expect((await write(ANN_CHAT, 'Where is my order?')).body.outcome).to.equal('help');
+    expect(lastReply(ANN_CHAT)).to.include('link your shop account'); // nothing private before linking
+
+    expect((await write(ANN_CHAT, '/link')).body.outcome).to.equal('ask-email');
+    expect((await write(ANN_CHAT, 'not an email')).body.outcome).to.equal('not-an-email');
+    expect((await write(ANN_CHAT, '  ANN@example.com ')).body.outcome).to.equal('code-sent');
+    expect(lastReply(ANN_CHAT)).to.equal('If ann@example.com has an account, we have emailed a 6-digit code to it. Send the code here.');
+    expect(mailer.outbox.map((m) => m.to)).to.deep.equal(['ann@example.com']);
+    const code = mailer.outbox[0].text.match(/\b(\d{6})\b/)[1];
+
+    expect((await write(ANN_CHAT, 'hello')).body.outcome).to.equal('ask-code');
+    expect((await write(ANN_CHAT, code === '000000' ? '111111' : '000000')).body.outcome).to.equal('code-wrong');
+    expect((await write(ANN_CHAT, code)).body.outcome).to.equal('linked-by-code');
+    expect((await myChat(t.ann)).body.linked).to.equal(true);
+    expect((await User.findById(u.ann.id)).emailVerifiedAt).to.be.instanceOf(Date); // the email is proven
+  });
+
+  it('an email with no account gets the same answer and no email; a guest who proves the email becomes an account', async () => {
+    await write(ANN_CHAT, '/link');
+    await write(ANN_CHAT, 'nobody@example.com');
+    expect(lastReply(ANN_CHAT)).to.equal('If nobody@example.com has an account, we have emailed a 6-digit code to it. Send the code here.');
+    expect(mailer.outbox).to.have.length(0);
+    expect((await write(ANN_CHAT, '123456')).body.outcome).to.equal('code-wrong');
+
+    const guest = await User.forGuestOrder({ email: 'guest@example.com', name: 'Gus' });
+    await write(BOB_CHAT, '/link');
+    await write(BOB_CHAT, 'guest@example.com');
+    const code = mailer.outbox.at(-1).text.match(/\b(\d{6})\b/)[1];
+    expect((await write(BOB_CHAT, code)).body.outcome).to.equal('linked-by-code');
+    const after = await User.findById(guest.id);
+    expect(after.guest).to.equal(undefined);
+    expect(after.emailVerifiedAt).to.be.instanceOf(Date);
+  });
+
+  it('one chat may ask for only so many codes an hour', async () => {
+    await settings.update({ telegram: { codesPerHour: 2 }, otp: { resendCooldownSeconds: 1 } });
+    try {
+      await write(ANN_CHAT, '/link');
+      expect((await write(ANN_CHAT, 'a1@example.com')).body.outcome).to.equal('code-sent');
+      await write(ANN_CHAT, '/link');
+      expect((await write(ANN_CHAT, 'a2@example.com')).body.outcome).to.equal('code-sent');
+      await write(ANN_CHAT, '/link');
+      expect((await write(ANN_CHAT, 'a3@example.com')).body.outcome).to.equal('too-many-codes');
+      // A new hour starts the count again.
+      await TelegramChatCollection.updateOne({ chatId: ANN_CHAT }, { 'codes.since': new Date(Date.now() - 3_700_000) });
+      expect((await write(ANN_CHAT, 'a3@example.com')).body.outcome).to.equal('code-sent');
+    } finally {
+      await settings.reset();
+    }
+  });
+
+  it('an account has one chat: linking another chat unlinks the first and tells it', async () => {
+    await write(ANN_CHAT, `/start ${tokenOf((await newLink(t.ann)).body.url)}`);
+    await write(BOB_CHAT, `/start ${tokenOf((await newLink(t.ann)).body.url)}`, { username: 'other' });
+    expect(lastReply(ANN_CHAT)).to.equal('Your shop account ann@example.com was linked to another Telegram chat, so this one is not linked any more.');
+    expect((await myChat(t.ann)).body.username).to.equal('other');
+    expect(await TelegramChatCollection.countDocuments({ user: u.ann.id })).to.equal(1);
+  });
+
+  it('/link on a linked chat says so; /unlink and the account page both unlink', async () => {
+    await write(ANN_CHAT, `/start ${tokenOf((await newLink(t.ann)).body.url)}`);
+    expect((await write(ANN_CHAT, '/link')).body.outcome).to.equal('already-linked');
+    expect((await write(ANN_CHAT, '/start')).body.outcome).to.equal('welcome');
+    expect(lastReply(ANN_CHAT)).to.include('Hello again, Ann');
+    expect((await write(ANN_CHAT, '/unlink')).body.outcome).to.equal('unlinked');
+    expect((await myChat(t.ann)).body.linked).to.equal(false);
+
+    await write(ANN_CHAT, `/start ${tokenOf((await newLink(t.ann)).body.url)}`);
+    expect((await request(app).delete('/api/v1/telegram/chat').set('Authorization', `Bearer ${t.ann}`)).status).to.equal(204);
+    expect(lastReply(ANN_CHAT)).to.equal('This chat is not linked to a shop account any more.');
+    expect((await myChat(t.ann)).body.linked).to.equal(false);
+  });
+
+  it('a deleted account is unlinked', async () => {
+    await write(ANN_CHAT, `/start ${tokenOf((await newLink(t.ann)).body.url)}`);
+    await (await User.findById(u.ann.id)).delete();
+    expect(await TelegramChatCollection.findOne({ chatId: ANN_CHAT }).lean()).to.not.have.property('user');
+  });
+
+  it('only Telegram may call the webhook; an update sent twice is handled once; groups are ignored', async () => {
+    const forged = await request(app).post('/api/v1/telegram/webhook').set('X-Telegram-Bot-Api-Secret-Token', 'wrong-secret-0123456789').send({ update_id: 1 });
+    expect(forged.status).to.equal(401);
+    expect((await request(app).post('/api/v1/telegram/webhook').send({ update_id: 1 })).status).to.equal(401);
+
+    expect((await write(ANN_CHAT, '/help', { id: 900 })).body.outcome).to.equal('help');
+    expect((await write(ANN_CHAT, '/help', { id: 900 })).body.outcome).to.equal('duplicate');
+    expect(repliesTo(ANN_CHAT)).to.have.length(1);
+
+    expect((await write(-100123, '/link', { type: 'group' })).body.outcome).to.equal('ignored');
+    expect(sent.filter((m) => m.params.chat_id === -100123)).to.have.length(0);
+  });
+
+  it('a blocked bot stops writing until the person writes again', async () => {
+    refuse.add(ANN_CHAT);
+    expect((await write(ANN_CHAT, '/help')).body.outcome).to.equal('help'); // still a 200 for Telegram
+    expect((await TelegramChatCollection.findOne({ chatId: ANN_CHAT }).lean()).blockedAt).to.be.instanceOf(Date);
+    refuse.delete(ANN_CHAT);
+    await write(ANN_CHAT, '/help'); // writing again unblocks
+    expect((await TelegramChatCollection.findOne({ chatId: ANN_CHAT }).lean()).blockedAt).to.equal(undefined);
+  });
+
+  it('without a bot set up: the page is told, and no link is made', async () => {
+    const username = config.TELEGRAM_BOT_USERNAME;
+    config.TELEGRAM_BOT_USERNAME = undefined;
+    try {
+      expect((await myChat(t.ann)).body).to.deep.equal({ bot: null, linked: false });
+      expect((await newLink(t.ann)).status).to.equal(503);
+      expect(await TelegramLinkCollection.countDocuments()).to.equal(0);
+    } finally {
+      config.TELEGRAM_BOT_USERNAME = username;
+    }
+  });
+
+  it('only logged-in people have a chat to ask about', async () => {
+    expect((await request(app).get('/api/v1/telegram/chat')).status).to.equal(401);
+    expect((await request(app).post('/api/v1/telegram/links')).status).to.equal(401);
+  });
+});

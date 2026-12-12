@@ -27,6 +27,12 @@ const schema = z.object({
   // really comes from Stripe (locally it is printed by `stripe listen`).
   STRIPE_SECRET_KEY: z.string().startsWith('sk_', 'STRIPE_SECRET_KEY starts with sk_').optional(),
   STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_', 'STRIPE_WEBHOOK_SECRET starts with whsec_').optional(),
+  // Telegram bot (made with @BotFather). The token lets the server act as the bot; the username
+  // (without @) makes the t.me links; the webhook secret is ours: Telegram sends it back in a header
+  // with every update, which proves the update comes from Telegram.
+  TELEGRAM_BOT_TOKEN: z.string().regex(/^\d+:[\w-]+$/, 'TELEGRAM_BOT_TOKEN looks like 123456789:AA...').optional(),
+  TELEGRAM_BOT_USERNAME: z.string().transform((name) => name.replace(/^@/, '')).pipe(z.string().regex(/^\w{5,32}$/, 'TELEGRAM_BOT_USERNAME is the bot name, like copper_bean_bot')).optional(),
+  TELEGRAM_WEBHOOK_SECRET: z.string().regex(/^[\w-]{16,256}$/, 'TELEGRAM_WEBHOOK_SECRET: 16 to 256 letters, digits, _ or -').optional(),
 });
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ''));

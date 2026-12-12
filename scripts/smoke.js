@@ -30,6 +30,11 @@ const env = {
   MAIL_FROM: '',
   // A webhook secret of the check's own, so it can sign events like Stripe does.
   STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
+  // Never write to the real Telegram either: no token (the bot then cannot send), but a bot name and
+  // a webhook secret of the check's own, so links and the webhook can be checked.
+  TELEGRAM_BOT_TOKEN: '',
+  TELEGRAM_BOT_USERNAME: 'SmokeCheckBot',
+  TELEGRAM_WEBHOOK_SECRET: 'smoke-telegram-secret-0123456789',
   SEED_ADMIN_EMAIL: ADMIN.email,
   SEED_ADMIN_PASSWORD: ADMIN.password,
 };
@@ -102,7 +107,7 @@ try {
   section('System');
   await expectStatus('server is up', 200, 'GET', '/health');
   const spec = await expectStatus('API description', 200, 'GET', '/docs/openapi.json');
-  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 56);
+  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 60);
   const nope = await expectStatus('unknown route, JSON error', 404, 'GET', '/api/v1/nothing');
   check('error shape { error: { code, message } }', nope.body?.error?.code === 'not_found');
 
@@ -328,6 +333,20 @@ try {
   await expectStatus('...but a code from email still works', 201, 'POST', '/api/v1/auth/otp', { body: { email: victim.email } });
   await expectStatus('...and logs in', 201, 'POST', '/api/v1/auth/sessions', { body: { email: victim.email, code: codeFor(victim.email) } });
   await expectStatus('...which lifts the lock', 201, 'POST', '/api/v1/auth/sessions', { body: victim });
+
+  // ---------- Telegram ----------
+  section('Telegram');
+  const tgChat = await expectStatus('my Telegram chat', 200, 'GET', '/api/v1/telegram/chat', { token: demo.accessToken });
+  check('not linked yet, and the page learns the bot name', tgChat.body?.linked === false && tgChat.body?.bot === 'SmokeCheckBot');
+  const tgLink = await expectStatus('a one-time link to the bot', 201, 'POST', '/api/v1/telegram/links', { token: demo.accessToken });
+  check('the link opens the bot with a token', /^https:\/\/t\.me\/SmokeCheckBot\?start=[\w-]{32}$/.test(tgLink.body?.url ?? ''));
+  await expectStatus('the webhook without the secret', 401, 'POST', '/api/v1/telegram/webhook', { body: { update_id: 1 } });
+  const tgHeaders = { 'x-telegram-bot-api-secret-token': env.TELEGRAM_WEBHOOK_SECRET };
+  const tgUpdate = (id, text) => ({ update_id: id, message: { message_id: id, date: 0, text, chat: { id: 777001, type: 'private' }, from: { id: 777001, first_name: 'Smoke' } } });
+  const started = await expectStatus('/start with the link token', 200, 'POST', '/api/v1/telegram/webhook', { headers: tgHeaders, body: tgUpdate(1, `/start ${new URL(tgLink.body?.url ?? 'http://x').searchParams.get('start')}`) });
+  check('the chat is linked to the account', started.body?.outcome === 'linked-by-link' && (await call('GET', '/api/v1/telegram/chat', { token: demo.accessToken })).body?.linked === true);
+  check('the same update again is a duplicate', (await call('POST', '/api/v1/telegram/webhook', { headers: tgHeaders, body: tgUpdate(1, '/help') })).body?.outcome === 'duplicate');
+  await expectStatus('unlink from the account page', 204, 'DELETE', '/api/v1/telegram/chat', { token: demo.accessToken });
 
   // ---------- Leaving ----------
   section('Logout and deletion');

@@ -17,6 +17,8 @@ const TITLES = {
   payments: 'Payments',
   reports: 'Reports',
   addresses: 'Addresses',
+  telegram: 'Telegram',
+  bot: 'Telegram bot texts',
   messages: 'Texts and messages',
 };
 

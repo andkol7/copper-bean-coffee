@@ -35,6 +35,8 @@ const env = { ...process.env, MONGODB_URI: URI, NODE_ENV: 'development', PORT: S
   // Never send real email from a check: the addresses are made up, and the check reads the login
   // codes from the server's terminal. An empty key means "not set" (config.js).
   RESEND_API_KEY: '',
+  // Nor to the real Telegram: no token, a made-up bot name.
+  TELEGRAM_BOT_TOKEN: '', TELEGRAM_BOT_USERNAME: 'UiCheckBot',
   MAIL_FROM: '', SEED_ADMIN_EMAIL: ADMIN.email, SEED_ADMIN_PASSWORD: ADMIN.password, JWT_SECRET: 'ui-check-secret-'.padEnd(40, 'x') };
 
 let passed = 0;
@@ -487,6 +489,12 @@ try {
   // ---------- Saved cards, guest checkout ----------
   section('Saved cards and guest checkout');
   check('the account has a Saved cards section, empty until a card is saved on Stripe', (await text()).includes('Saved cards') && (await text()).includes('No saved cards'));
+  await page.waitForSelector('::-p-xpath(//section[@id="telegram"]//button[text()="Connect Telegram"])');
+  check('the account has a Telegram section, not linked yet', (await page.$eval('#telegram', (e) => e.innerText)).includes('@UiCheckBot'));
+  await page.click('::-p-xpath(//section[@id="telegram"]//button[text()="Connect Telegram"])');
+  await page.waitForSelector('#telegram a.button');
+  check('Connect gives a one-time link that opens the bot', /^https:\/\/t\.me\/UiCheckBot\?start=[\w-]{32}$/.test(await page.$eval('#telegram a.button', (a) => a.href)));
+  await page.click('::-p-xpath(//section[@id="telegram"]//button[text()="Cancel"])');
   await page.evaluate(() => localStorage.removeItem('cb.session'));
   await go('/product?slug=earl-grey');
   await page.click('form.buy button[type=submit]');
