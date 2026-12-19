@@ -1,5 +1,6 @@
 import { telegramGateway } from '../../lib/telegram.js';
 import { email as emailSchema, objectId, otpCode } from '../../lib/validation.js';
+import { Message } from '../messages/index.js';
 import { Order } from '../orders/model.js';
 import { Otp } from '../otp/model.js';
 import { settings } from '../settings/model.js';
@@ -19,6 +20,9 @@ const LATEST_ORDERS = 5;
 //   /start <token>   the link from the account page (the person was logged in on the site)
 //   /link            asks for the account's email, emails a code (template telegram.link), waits for it
 // Linked chats get their orders: /orders, /order CB-1001 (or just the number), and the buttons under the messages.
+// Anything else a person writes goes to the shop's inbox as a message (a Telegram conversation,
+// modules/conversations); staff answers come back to this chat. A chat that is not linked can
+// write too: staff see it as "not linked" and do not share order details there.
 export class TelegramBot {
   static async handle(update) {
     if (update.callback_query) return this.#press(update.callback_query);
@@ -56,11 +60,8 @@ export class TelegramBot {
       if (!command && waiting(chat, 'code')) return this.#takeCode(chat, text);
       // People often send just the number ("CB-1001", "1001") instead of the command.
       if (!command && chat.linked && orderNumber(text)) return this.#orderByNumber(chat, text);
-      if (!chat.linked) {
-        await chat.send(say('welcome'));
-        return 'welcome';
-      }
-      return this.#help(chat);
+      if (!command) return this.#toShop(chat, text);
+      return this.#help(chat); // a command the bot does not know
     });
   }
 
@@ -127,7 +128,7 @@ export class TelegramBot {
       await chat.send(say('notAnEmail'));
       return 'not-an-email';
     }
-    if (!(await this.#countCode(chat))) {
+    if (!(await this.#allow(chat, 'codes', settings.telegram.codesPerHour))) {
       await chat.send(say('tooManyCodes'));
       return 'too-many-codes';
     }
@@ -173,8 +174,26 @@ export class TelegramBot {
 
   static async #link(chat, user, outcome) {
     const linked = await chat.linkTo(user);
+    // What the chat wrote to the shop before is the account's now: staff see whose it is.
+    await Message.joinTelegramChat(linked);
     await linked.send(say('linked', { name: user.name, email: user.email }), menu(linked));
     return outcome;
+  }
+
+  // ---------- Talking to the shop ----------
+
+  // A message for the shop. Thanks only for the first message of a talk (a new conversation, or
+  // one the shop already answered or closed), not after every line.
+  static async #toShop(chat, text) {
+    if (!(await this.#allow(chat, 'sent', settings.telegram.messagesPerHour))) {
+      await chat.send(say('tooManyMessages'));
+      return 'too-many-messages';
+    }
+    const { conversation } = await Message.fromTelegram(chat, text);
+    if (!conversation.lastMessageAt || conversation.status !== 'open') {
+      await chat.send(chat.linked ? say('messageReceived') : say('messageReceivedNotLinked'), menu(chat));
+    }
+    return 'message';
   }
 
   // ---------- Orders (linked chats only) ----------
@@ -231,21 +250,18 @@ export class TelegramBot {
     return 'help';
   }
 
-  // One more email code for this chat, if the hour's limit allows: true, else false. Atomic, so
-  // messages arriving together cannot both take the last one.
-  static async #countCode(chat) {
+  // One more of something counted per hour (field codes: email codes, sent: messages to the shop),
+  // if the limit allows: true, else false. Atomic, so messages arriving together cannot both take
+  // the last one.
+  static async #allow(chat, field, limit) {
     const hourAgo = new Date(Date.now() - HOUR_MS);
     const fresh = await TelegramChat.updateOne(
-      { _id: chat.id, $or: [{ 'codes.since': { $exists: false } }, { 'codes.since': { $lt: hourAgo } }] },
-      { $set: { codes: { since: new Date(), count: 1 } } },
+      { _id: chat.id, $or: [{ [`${field}.since`]: { $exists: false } }, { [`${field}.since`]: { $lt: hourAgo } }] },
+      { $set: { [field]: { since: new Date(), count: 1 } } },
       { required: false },
     );
     if (fresh) return true;
-    const counted = await TelegramChat.updateOne(
-      { _id: chat.id, 'codes.count': { $lt: settings.telegram.codesPerHour } },
-      { $inc: { 'codes.count': 1 } },
-      { required: false },
-    );
+    const counted = await TelegramChat.updateOne({ _id: chat.id, [`${field}.count`]: { $lt: limit } }, { $inc: { [`${field}.count`]: 1 } }, { required: false });
     return Boolean(counted);
   }
 }

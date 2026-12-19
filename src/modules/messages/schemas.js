@@ -5,9 +5,11 @@ import { objectId } from '../../lib/validation.js';
 export const messageListQuery = z.object({ conversation: objectId.optional() });
 
 // POST /api/v1/messages. The author is the logged-in user, never taken from the body.
-// customer: staff only, whom they write to. order: the order it is about (theirs).
+// conversation: staff only, where they answer (website or Telegram). customer: staff only, whom
+// they write to on the website. order: the order it is about (theirs).
 export const messageCreate = z.object({
   text: z.string().trim().min(1).max(2000),
+  conversation: objectId.optional(),
   customer: objectId.optional(),
   order: objectId.optional(),
 });

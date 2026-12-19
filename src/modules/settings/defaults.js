@@ -77,13 +77,15 @@ export const DEFAULTS = {
     linkMinutes: 10,
     // Email codes one chat may ask for in an hour (so nobody can use the bot to flood inboxes).
     codesPerHour: 5,
+    // Messages to the shop one chat may write in an hour (so nobody can flood the inbox).
+    messagesPerHour: 30,
   },
   // What the Telegram bot says. Never anything private before the chat is linked to an account.
   bot: {
-    welcome: 'Hello! This is Copper Bean Coffee. To see your orders here and get news about them, link your shop account: press "Connect Telegram" on your account page, or send /link and confirm your email.',
+    welcome: 'Hello! This is Copper Bean Coffee. Write your question here and the shop will answer in this chat. To see your orders here and get news about them, link your shop account: press "Connect Telegram" on your account page, or send /link and confirm your email.',
     welcomeBack: 'Hello again, {name}! Your Telegram is linked to the shop account {email}.',
-    help: 'Commands:\n/link - link your shop account\n/cancel - stop what you started\n/help - this list\n\nOnce your account is linked, you can see your orders here.',
-    helpLinked: 'Commands:\n/orders - your latest orders\n/order CB-1001 - one order (or just send its number)\n/unlink - unlink your shop account\n/help - this list',
+    help: 'Write your question here and the shop will answer in this chat.\n\nCommands:\n/link - link your shop account\n/cancel - stop what you started\n/help - this list\n\nOnce your account is linked, you can see your orders here.',
+    helpLinked: 'Write your question here and the shop will answer in this chat.\n\nCommands:\n/orders - your latest orders\n/order CB-1001 - one order (or just send its number)\n/unlink - unlink your shop account\n/help - this list',
     // The command menu Telegram shows when you type "/": one command per line, "name - what it does".
     // Applied by `npm run telegram:setup`.
     commands: 'orders - My latest orders\norder - One order, like /order CB-1001\nlink - Link your shop account\nunlink - Unlink your shop account\nhelp - What I can do',
@@ -101,6 +103,13 @@ export const DEFAULTS = {
     // The login code asked for on the login page with "Send to Telegram".
     loginCode: 'Your Copper Bean Coffee login code: {code}\nIt works once, for {ttlMinutes} minutes. Never share it: we will never ask you for it. If you did not ask for it, ignore this message.',
     cancelled: 'Stopped. Send /help to see what I can do.',
+    // A message written here goes to the shop's inbox. The thanks is sent for the first message
+    // of a talk (not for every message), the second one when the chat is not linked yet.
+    messageReceived: 'Thanks, the shop has your message and will answer here.',
+    messageReceivedNotLinked: 'Thanks, the shop has your message and will answer here. We do not know your shop account yet: to talk about your orders, send /link first.',
+    tooManyMessages: 'You have sent a lot of messages. Please wait a while: the shop will answer here.',
+    // A staff answer, as it arrives in the chat. {about} is "About order CB-1001." or empty.
+    shopMessage: '{author}:\n{text}\n{about}',
     unlinked: 'This chat is not linked to a shop account any more.',
     notLinked: 'This chat is not linked to a shop account. Send /link to link one.',
     buttonOrders: 'My orders',
@@ -204,7 +213,7 @@ export const ABOUT = {
   payments: 'How often payments still open are checked with Stripe, in case a webhook was lost.',
   reports: 'Sales reports: the longest period and how many best sellers are listed.',
   addresses: 'How many delivery addresses one customer may keep.',
-  telegram: 'The Telegram bot: how long a link from the account page works, how many email codes one chat may ask for in an hour.',
+  telegram: 'The Telegram bot: how long a link from the account page works, how many email codes and messages one chat may send in an hour.',
   bot: 'What the Telegram bot says. Words in {braces} are filled in by the shop.',
   messages: 'Short texts the shop shows or sends: errors, notices, notes. Words in {braces} are filled in by the shop.',
 };

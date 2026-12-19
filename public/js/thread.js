@@ -23,3 +23,22 @@ export function thread(messages, { mine, label, extra = () => null }) {
 
 export const CONVERSATION_LABELS = { open: 'Waiting for us', answered: 'Answered', closed: 'Closed' };
 export const conversationBadge = (status) => h('span', { class: `badge conversation-${status}` }, CONVERSATION_LABELS[status] ?? status);
+
+// Who the conversation is with: the customer, or (a Telegram chat nobody is linked to) the name
+// Telegram gave. Used by the inbox and the conversation page.
+export function personOf(conversation) {
+  if (conversation.customer?.name) return conversation.customer.name;
+  const tg = conversation.telegram ?? {};
+  return tg.name ?? (tg.username ? `@${tg.username}` : 'Telegram user');
+}
+
+// Badges for a Telegram conversation: the channel, and whether we know whose chat it is.
+export function channelBadges(conversation) {
+  if (conversation.channel !== 'telegram') return null;
+  return [
+    ' ',
+    h('span', { class: 'badge telegram' }, 'Telegram'),
+    !conversation.telegram?.linked && [' ', h('span', { class: 'badge not-linked' }, 'not linked')],
+    conversation.telegram?.blocked && [' ', h('span', { class: 'badge off' }, 'blocked the bot')],
+  ];
+}

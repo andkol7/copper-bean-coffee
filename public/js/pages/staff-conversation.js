@@ -1,12 +1,16 @@
 import { api, session } from '../api.js';
 import { page, requireRole } from '../layout.js';
-import { busy, h, query, render } from '../ui.js';
-import { CONVERSATION_LABELS, conversationBadge, thread } from '../thread.js';
+import { busy, h, notice, query, render } from '../ui.js';
+import { CONVERSATION_LABELS, channelBadges, conversationBadge, personOf, thread } from '../thread.js';
 
-const DELIVERY_LABELS = { sent: 'emailed', skipped: 'email switched off', failed: 'email failed' };
+const DELIVERY_LABELS = {
+  email: { sent: 'emailed', skipped: 'email switched off', failed: 'email failed' },
+  telegram: { sent: 'sent to Telegram', skipped: 'not sent to Telegram', failed: 'Telegram failed' },
+};
 
-// /staff/conversation?id=...: one customer's conversation. ?customer=<id> opens it from the customer
-// card, also when there is none yet: staff may write first (the message creates it).
+// /staff/conversation?id=...: one conversation, on the website or in Telegram. ?customer=<id> opens
+// the customer's website conversation from the customer card, also when there is none yet: staff
+// may write first there (the message creates it). In Telegram the person always writes first.
 page('Conversation', async (app) => {
   if (!requireRole(app)) return;
 
@@ -14,10 +18,12 @@ page('Conversation', async (app) => {
     // The conversation, by its id or by the customer's.
     let conversation = null;
     if (query('id')) conversation = await api('GET', `/conversations/${encodeURIComponent(query('id'))}`).catch((err) => (err.status === 404 || err.status === 400 ? null : Promise.reject(err)));
-    else if (query('customer')) conversation = (await api('GET', `/conversations?customer=${encodeURIComponent(query('customer'))}`).catch(() => ({ items: [] }))).items[0] ?? null;
-    const customerId = conversation ? String(conversation.customer?.id ?? conversation.customer) : query('customer');
+    else if (query('customer')) conversation = (await api('GET', `/conversations?channel=site&customer=${encodeURIComponent(query('customer'))}`).catch(() => ({ items: [] }))).items[0] ?? null;
+    const telegram = conversation?.channel === 'telegram';
+    const customerId = conversation ? conversation.customer?.id : query('customer');
     const customer = customerId ? await api('GET', `/customers/${encodeURIComponent(customerId)}`).catch(() => null) : null;
-    if (!customer) {
+    // A website conversation needs its customer; a Telegram chat nobody is linked to has none.
+    if (!customer && !(telegram && !conversation.customer)) {
       render(app, h('h1', {}, 'Conversation not found'), h('p', {}, h('a', { href: '/staff/inbox' }, '← Inbox')));
       return;
     }
@@ -28,13 +34,19 @@ page('Conversation', async (app) => {
       conversation = await api('PATCH', `/conversations/${conversation.id}`, { read: true });
       window.dispatchEvent(new Event('messages-changed'));
     }
-    document.title = `${customer.name} · Conversation · Copper Bean Coffee`;
+    const name = customer?.name ?? personOf(conversation);
+    document.title = `${name} · Conversation · Copper Bean Coffee`;
+    const tg = conversation?.telegram ?? {};
 
     render(
       app,
-      h('p', {}, h('a', { href: '/staff/inbox' }, '← Inbox'), ' · ', h('a', { href: `/staff/customer?id=${customer.id}` }, 'Customer card')),
-      h('h1', {}, customer.name, ' ', conversation ? conversationBadge(conversation.status) : null, customer.guest ? [' ', h('span', { class: 'badge' }, 'guest')] : null),
-      h('p', { class: 'muted' }, customer.email, customer.guest ? ' · ordered without an account: answers reach them by email only' : ''),
+      h('p', {}, h('a', { href: '/staff/inbox' }, '← Inbox'), customer && [' · ', h('a', { href: `/staff/customer?id=${customer.id}` }, 'Customer card')]),
+      h('h1', {}, name, ' ', conversation ? conversationBadge(conversation.status) : null, customer?.guest ? [' ', h('span', { class: 'badge' }, 'guest')] : null, conversation && channelBadges(conversation)),
+      telegram
+        ? h('p', { class: 'muted' }, 'In Telegram', tg.username ? ` as @${tg.username}` : '', customer ? ` · linked to ${customer.email}` : '', ' · answers go to that chat only')
+        : h('p', { class: 'muted' }, customer.email, customer.guest ? ' · ordered without an account: answers reach them by email only' : ''),
+      telegram && !customer && notice('This Telegram chat is not linked to a shop account: we do not know who is writing. Do not share order details or personal data here. To talk about an order, ask them to send /link to the bot first.', 'warning'),
+      telegram && tg.blocked && notice('They blocked the bot: answers do not reach them until they start it again.', 'warning'),
       conversation && controls(conversation, draw),
       h(
         'div',
@@ -43,10 +55,10 @@ page('Conversation', async (app) => {
           mine: (m) => m.author.type !== 'customer',
           label: (m) => (m.author.type === 'staff' && m.author.user === session.user?.id ? `${m.author.name} (you)` : m.author.name),
           // Where the shop's message went besides the website.
-          extra: (m) => m.deliveries?.length > 0 && h('div', { class: 'muted small' }, m.deliveries.map((d) => DELIVERY_LABELS[d.status] ?? d.status).join(', ')),
+          extra: (m) => m.deliveries?.length > 0 && h('div', { class: 'muted small' }, m.deliveries.map((d) => DELIVERY_LABELS[d.channel]?.[d.status] ?? d.status).join(', ')),
         }),
       ),
-      writeForm(customer, draw),
+      writeForm({ conversation, customer, name }, draw),
     );
     app.querySelector('.thread')?.lastElementChild?.scrollIntoView({ block: 'nearest' });
   };
@@ -75,14 +87,13 @@ function controls(conversation, redraw) {
   return box;
 }
 
-function writeForm(customer, redraw) {
-  const text = h('textarea', { name: 'text', rows: 3, maxlength: 2000, required: true, placeholder: `A message to ${customer.name} (they get it by email too)` });
-  const order = h(
-    'select',
-    { name: 'order' },
-    h('option', { value: '' }, 'Not about an order'),
-    customer.recentOrders.map((o) => h('option', { value: o.id }, `About order ${o.number}`)),
-  );
+// Answers go into this conversation; from the customer card without one, into a new website one.
+function writeForm({ conversation, customer, name }, redraw) {
+  const telegram = conversation?.channel === 'telegram';
+  const text = h('textarea', { name: 'text', rows: 3, maxlength: 2000, required: true, placeholder: telegram ? `A message to ${name} in Telegram` : `A message to ${name} (they get it by email too)` });
+  // Orders can be named only when we know whose they are.
+  const orders = customer?.recentOrders ?? [];
+  const order = h('select', { name: 'order' }, h('option', { value: '' }, 'Not about an order'), orders.map((o) => h('option', { value: o.id }, `About order ${o.number}`)));
   const form = h(
     'form',
     {
@@ -90,7 +101,8 @@ function writeForm(customer, redraw) {
       onsubmit: (event) => {
         event.preventDefault();
         busy(form, async () => {
-          const message = await api('POST', '/messages', { customer: customer.id, text: text.value.trim(), ...(order.value ? { order: order.value } : {}) });
+          const target = conversation ? { conversation: conversation.id } : { customer: customer.id };
+          const message = await api('POST', '/messages', { ...target, text: text.value.trim(), ...(order.value ? { order: order.value } : {}) });
           // Opened from the customer card without a conversation: now there is one.
           if (!query('id')) history.replaceState(null, '', `/staff/conversation?id=${message.conversation}`);
           await redraw();
@@ -99,7 +111,7 @@ function writeForm(customer, redraw) {
     },
     h('h3', {}, 'Answer'),
     text,
-    customer.recentOrders.length > 0 && order,
+    orders.length > 0 && order,
     h('div', { class: 'button-row' }, h('button', { type: 'submit' }, 'Send')),
   );
   return form;

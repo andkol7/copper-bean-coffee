@@ -10,12 +10,25 @@ import { toJSONPlugin } from '../../db.js';
 // closed:   staff closed it; a new message from the customer opens it again
 export const CONVERSATION_STATUSES = ['open', 'answered', 'closed'];
 
-// One conversation per customer: everything the shop and the customer said to each other, from
-// any staff member, the AI assistant (phase 5), on any channel. The messages are their own
-// collection (modules/messages); this record is the thread's head: its state and what lists need.
+// Where a conversation happens. Each channel keeps its own conversations, and answers go back the
+// way the customer wrote:
+//   site:     one per customer; read and written in the account ("Messages"), the shop's
+//             messages are also emailed
+//   telegram: one per Telegram chat; the shop's answers go only to that chat. A chat that is not
+//             linked to an account yet can write too: then there is no customer (we do not know
+//             who it is) until the chat is linked
+export const CONVERSATION_CHANNELS = ['site', 'telegram'];
+
+// Everything the shop and a customer said to each other in one channel, from any staff member or
+// the AI assistant (phase 5). The messages are their own collection (modules/messages); this
+// record is the thread's head: its state and what lists need.
 const conversationSchema = new mongoose.Schema(
   {
-    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
+    channel: { type: String, enum: CONVERSATION_CHANNELS, default: 'site' },
+    // Empty only for a Telegram chat that is not linked to an account yet.
+    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // channel telegram: the chat it happens in.
+    telegramChat: { type: mongoose.Schema.Types.ObjectId, ref: 'TelegramChat' },
     status: { type: String, enum: CONVERSATION_STATUSES, default: 'open' },
     // The staff member looking after it, so two people do not answer at once. Set by the first
     // staff reply, or by hand. The name is a copy, for lists.
@@ -35,6 +48,11 @@ const conversationSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+// One website conversation per customer, one conversation per Telegram chat.
+conversationSchema.index({ customer: 1 }, { name: 'site_customer', unique: true, partialFilterExpression: { channel: 'site' } });
+conversationSchema.index({ telegramChat: 1 }, { unique: true, partialFilterExpression: { telegramChat: { $exists: true } } });
+// A customer's conversations in every channel (the CRM, deleting an account).
+conversationSchema.index({ customer: 1, lastMessageAt: -1 });
 // The inbox: by status, latest message first; "mine": by assignee.
 conversationSchema.index({ status: 1, lastMessageAt: -1 });
 conversationSchema.index({ assignee: 1, lastMessageAt: -1 });

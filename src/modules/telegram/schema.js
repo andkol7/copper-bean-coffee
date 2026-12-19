@@ -33,6 +33,12 @@ const telegramChatSchema = new mongoose.Schema(
       since: { type: Date },
       count: { type: Number },
     },
+    // Messages to the shop from this chat in the current hour (settings.telegram.messagesPerHour),
+    // so a stranger cannot flood the inbox.
+    sent: {
+      since: { type: Date },
+      count: { type: Number },
+    },
   },
   { timestamps: true },
 );
@@ -40,7 +46,7 @@ const telegramChatSchema = new mongoose.Schema(
 // One chat per account; chats without an account do not take part (partial index).
 telegramChatSchema.index({ user: 1 }, { unique: true, partialFilterExpression: { user: { $exists: true } } });
 
-telegramChatSchema.plugin(toJSONPlugin, { hide: ['step', 'codes'] });
+telegramChatSchema.plugin(toJSONPlugin, { hide: ['step', 'codes', 'sent'] });
 
 export const TelegramChatCollection = mongoose.model('TelegramChat', telegramChatSchema);
 

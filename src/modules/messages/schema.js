@@ -7,8 +7,9 @@ import { toJSONPlugin } from '../../db.js';
 
 // Who wrote it: the customer, a staff member, the AI assistant (phase 5), or the shop itself.
 export const AUTHOR_TYPES = ['customer', 'staff', 'ai', 'system'];
-// Ways a message travels. site: written or read on the website (stored here is "delivered" there);
-// email: sent to the customer's inbox; telegram: phase 4.
+// Ways a message travels. As a message's channel: the channel of its conversation (site: the
+// account's Messages; telegram: a Telegram chat). As a delivery: where the shop sent it (email for
+// site conversations, telegram for Telegram ones).
 export const CHANNELS = ['site', 'email', 'telegram'];
 export const DELIVERY_STATUSES = ['sent', 'skipped', 'failed'];
 
@@ -38,10 +39,11 @@ const messageSchema = new mongoose.Schema(
   {
     conversation: { type: mongoose.Schema.Types.ObjectId, ref: 'Conversation', required: true },
     // The customer of the conversation (a copy, so a customer's messages are found without a join).
-    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    // Empty in a Telegram chat that is not linked yet; filled in when it is linked.
+    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     author: { type: authorSchema, required: true },
     text: { type: String, required: true, trim: true, maxlength: 2000 },
-    // Where it was written: on the website, or (phase 4) in Telegram.
+    // The channel of its conversation: site or telegram (a customer's account shows only site).
     channel: { type: String, enum: CHANNELS, default: 'site' },
     // The order it is about, if any (the number is a copy, for showing it).
     order: { type: mongoose.Schema.Types.ObjectId, ref: 'Order' },

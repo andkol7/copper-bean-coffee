@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { pathToFileURL } from 'node:url';
 import { config } from '../src/config.js';
 import { connectDb, disconnectDb } from '../src/db.js';
+import { ConversationCollection } from '../src/modules/conversations/schema.js';
 import { HourlyStat } from '../src/modules/hourly-stats/model.js';
 import { OrderCollection } from '../src/modules/orders/schema.js';
 import { PaymentAccountCollection } from '../src/modules/payment-accounts/schema.js';
@@ -98,6 +99,19 @@ export const MIGRATIONS = {
   'hourly-stats-from-history': async () => {
     const first = await HourlyStat.firstEvent();
     return `${first ? await HourlyStat.recount(first) : 0} hours with sales numbers`;
+  },
+
+  // 2026-12-12: conversations have a channel (site or telegram): a customer has one website
+  // conversation and a conversation per Telegram chat. The old ones are website conversations.
+  // The old index allowed one conversation per customer in all; it goes, and the new ones (one
+  // website conversation per customer, one per chat) are built.
+  'conversation-channels': async () => {
+    const conversations = ConversationCollection.collection;
+    const indexes = await conversations.indexes().catch(() => []);
+    if (indexes.some((index) => index.name === 'customer_1' && index.unique)) await conversations.dropIndex('customer_1');
+    const result = await conversations.updateMany({ channel: { $exists: false } }, { $set: { channel: 'site' } });
+    await ConversationCollection.createIndexes();
+    return `${result.modifiedCount} conversations`;
   },
 };
 

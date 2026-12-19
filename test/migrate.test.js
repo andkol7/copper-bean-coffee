@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import mongoose from 'mongoose';
 import { migrate } from '../scripts/migrate.js';
+import { ConversationCollection } from '../src/modules/conversations/schema.js';
 import { OrderCollection } from '../src/modules/orders/schema.js';
 import { PaymentAccountCollection } from '../src/modules/payment-accounts/schema.js';
 import { ManualPayment, StripePayment, Transaction } from '../src/modules/transactions/index.js';
@@ -11,7 +12,7 @@ import { startDb, stopDb } from './helpers/db.js';
 describe('npm run migrate', () => {
   before(startDb);
   after(stopDb);
-  afterEach(() => Promise.all([PaymentAccountCollection, TransactionCollection, OrderCollection, UserCollection].map((c) => c.deleteMany({}))));
+  afterEach(() => Promise.all([PaymentAccountCollection, TransactionCollection, OrderCollection, UserCollection, ConversationCollection].map((c) => c.deleteMany({}))));
 
   // A transaction as the code before `provider` saved it (written past Mongoose's checks).
   async function oldTransaction(account, fields = {}) {
@@ -91,6 +92,26 @@ describe('npm run migrate', () => {
     expect((await orders.indexes()).map((index) => index.name)).to.not.include('guest.email_1');
 
     expect(await migrate()).to.include({ 'guest-users': '0 guest orders, 0 users' });
+  });
+
+  it('old conversations become website ones; the old one-per-customer index goes, so a customer can also talk in Telegram', async () => {
+    const conversations = ConversationCollection.collection;
+    await ConversationCollection.init();
+    await conversations.dropIndexes();
+    await conversations.createIndex({ customer: 1 }, { unique: true }); // the index of the first version
+    const customer = new mongoose.Types.ObjectId();
+    await conversations.insertOne({ customer, status: 'open', unreadByCustomer: 0, unreadByStaff: 1 });
+
+    expect((await migrate())['conversation-channels']).to.equal('1 conversations');
+    expect(await conversations.findOne({ customer })).to.include({ channel: 'site' });
+    const names = (await conversations.indexes()).map((index) => index.name);
+    expect(names).to.include('site_customer').and.not.include('customer_1');
+    // A Telegram conversation of the same customer is allowed now; a second website one is not.
+    await ConversationCollection.create({ channel: 'telegram', customer, telegramChat: new mongoose.Types.ObjectId() });
+    let error;
+    await ConversationCollection.create({ channel: 'site', customer }).catch((err) => (error = err));
+    expect(error?.code).to.equal(11000);
+    expect((await migrate())['conversation-channels']).to.equal('0 conversations');
   });
 
   it('a payment whose provider has no class is an error when read, not a record that half works', async () => {

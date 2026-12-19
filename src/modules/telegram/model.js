@@ -65,7 +65,10 @@ export class TelegramChat extends BaseModel {
       await telegramGateway.call('sendMessage', { chat_id: this.chatId, text, ...extra });
       return true;
     } catch (err) {
-      if (err.code === 403) await TelegramChat.updateOne({ _id: this.id }, { $set: { blockedAt: new Date() } }, { required: false });
+      if (err.code === 403) {
+        this.blockedAt = new Date();
+        await TelegramChat.updateOne({ _id: this.id }, { $set: { blockedAt: this.blockedAt } }, { required: false });
+      }
       console.error(`Telegram message to chat ${this.chatId} was not sent: ${err.message}`);
       return false;
     }

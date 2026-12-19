@@ -6,6 +6,7 @@ import { AddressCollection } from '../src/modules/addresses/schema.js';
 import { Address } from '../src/modules/addresses/model.js';
 import { ConversationCollection } from '../src/modules/conversations/schema.js';
 import { CounterCollection } from '../src/modules/counters/schema.js';
+import { Conversation, SiteConversation, TelegramConversation } from '../src/modules/conversations/index.js';
 import { MessageCollection } from '../src/modules/messages/schema.js';
 import { OrderCollection } from '../src/modules/orders/schema.js';
 import { Order } from '../src/modules/orders/model.js';
@@ -201,5 +202,19 @@ describe('conversations and messages', () => {
     expect((await request(app).delete(`/api/v1/users/${u.ann.id}`).set('Authorization', `Bearer ${t.admin}`)).status).to.equal(204);
     expect(await ConversationCollection.countDocuments({ customer: u.ann.id })).to.equal(0);
     expect(await MessageCollection.countDocuments({ customer: u.ann.id })).to.equal(0);
+  });
+
+  it('a conversation from the database comes back as its channel\'s class; findOrCreate finds the same one again', async () => {
+    const site = await SiteConversation.findOrCreate(u.ann.id);
+    expect((await SiteConversation.findOrCreate(u.ann.id)).id).to.equal(site.id);
+    expect(await Conversation.findById(site.id)).to.be.instanceOf(SiteConversation);
+    const chat = { id: u.bob.id }; // any id will do for the chat here
+    const telegram = await TelegramConversation.findOrCreate(chat);
+    expect(await Conversation.findById(telegram.id)).to.be.instanceOf(TelegramConversation);
+    expect(telegram.customer).to.equal(undefined); // nobody linked to this chat
+    const { insertedId } = await ConversationCollection.collection.insertOne({ channel: 'fax', status: 'open' });
+    let error;
+    await Conversation.findById(insertedId).catch((err) => (error = err));
+    expect(error?.message).to.include('no class for channel "fax"');
   });
 });

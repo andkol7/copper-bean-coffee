@@ -214,3 +214,5 @@ tr.inactive td { color: var(--muted); }
 .setting-group-title { font-weight: 600; margin-top: 8px; }
 button.secondary { background: var(--surface); color: var(--accent-dark); border: 1px solid var(--accent); }
 button.secondary:hover:not(:disabled) { background: #f1eadf; }
+.badge.telegram { background: #e3f1fb; color: #1b6fa8; text-transform: none; }
+.badge.not-linked { background: #fbf0d6; color: #7a5a00; text-transform: none; }

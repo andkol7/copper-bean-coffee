@@ -36,7 +36,7 @@ const env = { ...process.env, MONGODB_URI: URI, NODE_ENV: 'development', PORT: S
   // codes from the server's terminal. An empty key means "not set" (config.js).
   RESEND_API_KEY: '',
   // Nor to the real Telegram: no token, a made-up bot name.
-  TELEGRAM_BOT_TOKEN: '', TELEGRAM_BOT_USERNAME: 'UiCheckBot',
+  TELEGRAM_BOT_TOKEN: '', TELEGRAM_BOT_USERNAME: 'UiCheckBot', TELEGRAM_WEBHOOK_SECRET: 'ui-check-telegram-secret-0123',
   MAIL_FROM: '', SEED_ADMIN_EMAIL: ADMIN.email, SEED_ADMIN_PASSWORD: ADMIN.password, JWT_SECRET: 'ui-check-secret-'.padEnd(40, 'x') };
 
 let passed = 0;
@@ -254,6 +254,23 @@ try {
   await page.waitForNetworkIdle({ idleTime: 300 });
   const conversationText = await text();
   check('the answer is in the conversation, signed by the admin, emailed, and the admin looks after it', conversationText.includes('(you)') && conversationText.includes('emailed') && conversationText.includes('Answered') && conversationText.includes('Looked after by'));
+  // A Telegram chat nobody linked writes to the bot (posted to the webhook as Telegram would).
+  const tgUpdate = { update_id: 1, message: { message_id: 1, date: 0, text: 'Hi, do you ship to Lviv?', chat: { id: 4242, type: 'private' }, from: { id: 4242, first_name: 'Stranger', username: 'stranger_tg' } } };
+  const tgPosted = await fetch(`${BASE}/api/v1/telegram/webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': env.TELEGRAM_WEBHOOK_SECRET }, body: JSON.stringify(tgUpdate) });
+  check('a message written in Telegram reaches the shop', (await tgPosted.json()).outcome === 'message');
+  await go('/staff/inbox?channel=telegram');
+  await waitText('Stranger');
+  check('the inbox shows the Telegram chat as not linked', (await text()).includes('Telegram') && (await text()).includes('not linked') && !(await text()).includes('Demo Customer'));
+  await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.click('table.inbox a')]);
+  await page.waitForSelector('textarea[name=text]');
+  check('the conversation warns not to share order details, and offers no orders to pick', (await text()).includes('Do not share order details') && !(await page.$('select[name=order]')));
+  await page.type('textarea[name=text]', 'Yes, in 1-2 days');
+  await page.click('form button[type=submit]');
+  await waitText('Yes, in 1-2 days');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  // The check server has no bot token, so Telegram cannot carry it: the page says so.
+  check('the answer is not emailed; it goes to Telegram (failed here: no bot token)', (await text()).includes('Telegram failed') && !(await text()).includes('emailed'));
+
   await go('/account');
   await waitText('Work pages');
   check('the account points staff to their work pages', (await text()).includes('Work pages'));

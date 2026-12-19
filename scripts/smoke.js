@@ -352,6 +352,14 @@ try {
   check('/order with a number that is not theirs', (await tgOutcome(tgUpdate(4, '/order CB-999999'))) === 'order-not-found');
   const press = { update_id: 5, callback_query: { id: 'cb5', data: `order:${order.id}`, from: { id: 777001, first_name: 'Smoke' }, message: { message_id: 5, date: 0, chat: { id: 777001, type: 'private' } } } };
   check('pressing an order button shows that order', (await tgOutcome(press)) === 'order');
+  check('plain text goes to the shop as a message', (await tgOutcome(tgUpdate(6, 'Do you have decaf?'))) === 'message');
+  const tgInbox = await expectStatus('the inbox has the Telegram conversation', 200, 'GET', '/api/v1/conversations?channel=telegram', { token: admin.accessToken });
+  const tgConversation = tgInbox.body?.items?.[0];
+  check('it is the linked customer\'s, in the Telegram channel', tgConversation?.channel === 'telegram' && tgConversation?.customer?.id === demo.user.id && tgConversation?.telegram?.linked === true);
+  const tgAnswer = await expectStatus('staff answer in that conversation', 201, 'POST', '/api/v1/messages', { token: admin.accessToken, body: { conversation: tgConversation?.id, text: 'Yes, Colombia decaf.' } });
+  // The check server has no bot token, so Telegram cannot carry it: written down as failed, the message stays.
+  check('the answer goes to Telegram only (failed here: no bot token)', tgAnswer.body?.deliveries?.length === 1 && tgAnswer.body.deliveries[0].channel === 'telegram' && tgAnswer.body.deliveries[0].status === 'failed');
+  check('the customer\'s website Messages do not show the Telegram talk', !(await call('GET', '/api/v1/messages', { token: demo.accessToken })).body?.items?.some((m) => m.channel === 'telegram'));
   const tgCode = await expectStatus('a login code through Telegram', 201, 'POST', '/api/v1/auth/otp', { body: { email: 'nobody-tg@copperbean.test', channel: 'telegram' } });
   check('the answer speaks of Telegram and reveals nothing', /Telegram/.test(tgCode.body?.message ?? ''));
   await expectStatus('an unknown channel', 400, 'POST', '/api/v1/auth/otp', { body: { email: 'nobody-tg@copperbean.test', channel: 'sms' } });

@@ -4,6 +4,8 @@ import { createApp } from '../src/app.js';
 import { config } from '../src/config.js';
 import { mailer } from '../src/lib/mailer.js';
 import { telegramGateway } from '../src/lib/telegram.js';
+import { ConversationCollection } from '../src/modules/conversations/schema.js';
+import { MessageCollection } from '../src/modules/messages/schema.js';
 import { OrderCollection } from '../src/modules/orders/schema.js';
 import { OtpCodeCollection } from '../src/modules/otp/schema.js';
 import { SessionCollection } from '../src/modules/sessions/schema.js';
@@ -54,7 +56,7 @@ describe('telegram: linking a chat to an account', () => {
       t[name] = (await request(app).post('/api/v1/auth/sessions').send({ email, password: PASSWORD })).body.accessToken;
     }
   });
-  afterEach(() => Promise.all([UserCollection, SessionCollection, OtpCodeCollection, OrderCollection, TelegramChatCollection, TelegramLinkCollection, TelegramUpdateCollection].map((c) => c.deleteMany({}))));
+  afterEach(() => Promise.all([UserCollection, SessionCollection, OtpCodeCollection, OrderCollection, TelegramChatCollection, TelegramLinkCollection, TelegramUpdateCollection, ConversationCollection, MessageCollection].map((c) => c.deleteMany({}))));
 
   // A private message to the bot, as Telegram would deliver it to the webhook.
   const write = (chatId, text, { type = 'private', username = 'ann_tg', id = updateId++ } = {}) =>
@@ -99,8 +101,8 @@ describe('telegram: linking a chat to an account', () => {
 
   it('linking by a code from the email: the bot asks for the email, the code comes back, the chat is linked', async () => {
     // (the email says what the code is for: linking Telegram, not logging in)
-    expect((await write(ANN_CHAT, 'Where is my order?')).body.outcome).to.equal('welcome');
-    expect(lastReply(ANN_CHAT)).to.include('link your shop account'); // nothing private before linking
+    expect((await write(ANN_CHAT, 'Where is my order?')).body.outcome).to.equal('message'); // goes to the shop
+    expect(lastReply(ANN_CHAT)).to.include('send /link first'); // nothing private before linking
 
     expect((await write(ANN_CHAT, '/link')).body.outcome).to.equal('ask-email');
     expect((await write(ANN_CHAT, 'not an email')).body.outcome).to.equal('not-an-email');
@@ -252,7 +254,7 @@ describe('telegram: linking a chat to an account', () => {
 
     await linkAnn();
     expect(lastMessage(ANN_CHAT).reply_markup.inline_keyboard).to.deep.equal([[{ text: 'My orders', callback_data: 'orders' }]]);
-    await write(ANN_CHAT, 'Hello');
+    await write(ANN_CHAT, '/help');
     expect(lastReply(ANN_CHAT)).to.include('/orders').and.not.include('/link ');
   });
 
@@ -300,8 +302,9 @@ describe('telegram: linking a chat to an account', () => {
     }
     expect((await write(ANN_CHAT, '1002')).body.outcome).to.equal('order-not-found');
     expect(lastReply(ANN_CHAT)).to.include('You have no order CB-1002');
-    expect((await write(ANN_CHAT, 'hello')).body.outcome).to.equal('help');
-    expect((await write(BOB_CHAT, 'CB-1001')).body.outcome).to.equal('welcome'); // not linked: nothing private
+    expect((await write(ANN_CHAT, 'hello')).body.outcome).to.equal('message'); // not a number: a message to the shop
+    expect((await write(BOB_CHAT, 'CB-1001')).body.outcome).to.equal('message'); // not linked: nothing private
+    expect(lastReply(BOB_CHAT)).to.not.include('Order CB-1001');
   });
 
   it('with an https website the pages open from buttons', async () => {
@@ -358,6 +361,108 @@ describe('telegram: linking a chat to an account', () => {
       const code = lastReply(ANN_CHAT).match(/\b(\d{6})\b/)[1];
       expect((await write(BOB_CHAT, code)).body.outcome).to.equal('code-wrong');
       expect(await TelegramChatCollection.findOne({ chatId: BOB_CHAT }).lean()).to.not.have.property('user');
+    } finally {
+      await settings.reset();
+    }
+  });
+
+  // ---------- Talking to the shop in Telegram ----------
+
+  const staffToken = async () => {
+    await new User({ email: 'mia@example.com', name: 'Mia', password: PASSWORD, role: 'manager' }).create();
+    return (await request(app).post('/api/v1/auth/sessions').send({ email: 'mia@example.com', password: PASSWORD })).body.accessToken;
+  };
+  const asStaff = (token) => ({
+    conversations: (query = '') => request(app).get(`/api/v1/conversations${query}`).set('Authorization', `Bearer ${token}`),
+    messages: (conversation) => request(app).get(`/api/v1/messages?conversation=${conversation}`).set('Authorization', `Bearer ${token}`),
+    answer: (body) => request(app).post('/api/v1/messages').set('Authorization', `Bearer ${token}`).send(body),
+  });
+
+  it('a chat that is not linked writes to the shop; staff answer and the answer comes back to the chat only', async () => {
+    const staff = asStaff(await staffToken());
+    expect((await write(BOB_CHAT, 'Do you ship to Lviv?', { username: 'bob_tg' })).body.outcome).to.equal('message');
+    expect(lastReply(BOB_CHAT)).to.include('the shop has your message').and.include('/link');
+    await write(BOB_CHAT, 'And how long does it take?', { username: 'bob_tg' });
+    expect(repliesTo(BOB_CHAT)).to.have.length(1); // thanks once, not after every line
+
+    const [conversation] = (await staff.conversations('?channel=telegram')).body.items;
+    expect(conversation).to.include({ channel: 'telegram', status: 'open', unreadByStaff: 2, customer: null });
+    expect(conversation.telegram).to.deep.equal({ name: 'Ann Tg', username: 'bob_tg', linked: false, blocked: false });
+    expect((await staff.conversations('?channel=site')).body.total).to.equal(0);
+    const thread = (await staff.messages(conversation.id)).body.items;
+    expect(thread.map((m) => [m.text, m.channel, m.author.type, m.author.name])).to.deep.equal([
+      ['And how long does it take?', 'telegram', 'customer', 'Ann Tg'],
+      ['Do you ship to Lviv?', 'telegram', 'customer', 'Ann Tg'],
+    ]);
+
+    // An order cannot be mentioned: nobody knows whose chat this is.
+    expect((await staff.answer({ conversation: conversation.id, text: 'Yes', order: u.bob.id })).status).to.equal(404);
+    const answer = await staff.answer({ conversation: conversation.id, text: 'Yes, 1-2 days.' });
+    expect(answer.status).to.equal(201);
+    expect(answer.body).to.include({ channel: 'telegram', conversation: conversation.id });
+    expect(answer.body.deliveries.map((d) => [d.channel, d.status])).to.deep.equal([['telegram', 'sent']]);
+    expect(lastReply(BOB_CHAT)).to.equal('Mia from Copper Bean Coffee:\nYes, 1-2 days.\n');
+    expect(mailer.outbox).to.have.length(0); // Telegram talks are not emailed
+    expect((await staff.conversations('?channel=telegram')).body.items[0]).to.include({ status: 'answered', unreadByCustomer: 0, assigneeName: 'Mia' });
+
+    // They write again after the answer: a new talk, thanked again.
+    await write(BOB_CHAT, 'Thanks!');
+    expect(repliesTo(BOB_CHAT).filter((r) => r.startsWith('Thanks, the shop'))).to.have.length(2);
+  });
+
+  it('linking the chat makes its conversation the account\'s; the account\'s website Messages stay separate', async () => {
+    const staff = asStaff(await staffToken());
+    await write(ANN_CHAT, 'Hi, a question about my order');
+    const [before] = (await staff.conversations('?channel=telegram')).body.items;
+    await staff.answer({ conversation: before.id, text: 'Sure, what is it?' });
+    await linkAnn();
+
+    const [after] = (await staff.conversations(`?customer=${u.ann.id}`)).body.items;
+    expect(after.id).to.equal(before.id);
+    expect(after.customer).to.include({ id: u.ann.id, name: 'Ann', email: 'ann@example.com' });
+    expect(after.telegram.linked).to.equal(true);
+    const thread = (await staff.messages(after.id)).body.items;
+    expect(thread.every((m) => m.customer === u.ann.id)).to.equal(true);
+    expect(thread.find((m) => m.author.type === 'customer').author.user).to.equal(u.ann.id);
+
+    // Now a message from the linked chat is signed with the account name, and an order can be named.
+    await write(ANN_CHAT, 'It is CB-1001, where is it?');
+    const order = await placeOrder(u.ann.id);
+    expect((await staff.answer({ conversation: after.id, text: 'On its way.', order: order.id })).status).to.equal(201);
+    expect(lastReply(ANN_CHAT)).to.include('On its way.').and.include('About order CB-1001.');
+
+    // Ann's account page shows only the website conversation: none yet.
+    const annGet = (path) => request(app).get(path).set('Authorization', `Bearer ${t.ann}`);
+    expect((await annGet('/api/v1/conversations')).body.total).to.equal(0);
+    expect((await annGet('/api/v1/messages')).body.total).to.equal(0);
+    expect((await annGet(`/api/v1/conversations/${after.id}`)).status).to.equal(404);
+    // She writes on the website: a second conversation, emailed answers there.
+    await request(app).post('/api/v1/messages').set('Authorization', `Bearer ${t.ann}`).send({ text: 'From the website' });
+    const both = (await staff.conversations(`?customer=${u.ann.id}`)).body.items;
+    expect(both.map((c) => c.channel).sort()).to.deep.equal(['site', 'telegram']);
+    const site = both.find((c) => c.channel === 'site');
+    expect((await staff.answer({ conversation: site.id, text: 'Hello from the shop' })).body.deliveries.map((d) => d.channel)).to.deep.equal(['email']);
+    expect(lastReply(ANN_CHAT)).to.not.include('Hello from the shop');
+    // Without a conversation, staff write to the website conversation, as before.
+    expect((await staff.answer({ customer: u.ann.id, text: 'Another one' })).body.conversation).to.equal(site.id);
+  });
+
+  it('an answer to a chat that blocked the bot is marked failed; too many messages in an hour are refused', async () => {
+    const staff = asStaff(await staffToken());
+    await write(BOB_CHAT, 'Hello?');
+    const [conversation] = (await staff.conversations('?channel=telegram')).body.items;
+    refuse.add(BOB_CHAT);
+    const answer = (await staff.answer({ conversation: conversation.id, text: 'Hi!' })).body;
+    expect(answer.deliveries[0]).to.include({ channel: 'telegram', status: 'failed', error: 'They blocked the bot' });
+    expect((await staff.conversations('?channel=telegram')).body.items[0].telegram.blocked).to.equal(true);
+
+    refuse.clear();
+    await settings.update({ telegram: { messagesPerHour: 2 } });
+    try {
+      expect((await write(BOB_CHAT, 'two')).body.outcome).to.equal('message');
+      expect((await write(BOB_CHAT, 'three')).body.outcome).to.equal('too-many-messages');
+      expect(lastReply(BOB_CHAT)).to.include('Please wait');
+      expect((await staff.messages(conversation.id)).body.total).to.equal(3); // two from Bob's chat, one answer
     } finally {
       await settings.reset();
     }

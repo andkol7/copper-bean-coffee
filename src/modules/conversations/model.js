@@ -4,24 +4,42 @@ import { STAFF_ROLES } from '../users/schema.js';
 import { User } from '../users/model.js';
 import { ConversationCollection } from './schema.js';
 
-// A customer's conversation with the shop (one per customer). Messages are written through
-// modules/messages; this is the thread's state.
-//   GET   /api/v1/conversations        customers: their own (one or none); staff: the inbox
+// A conversation with the shop in one channel. Each channel is a class of its own, the same idea
+// as payment providers:
+//   SiteConversation      (site-conversation.js)      one per customer: the account's Messages, answers also emailed
+//   TelegramConversation  (telegram-conversation.js)  one per Telegram chat: answers go to that chat only
+// Each has findOrCreate (the conversation a new message goes into); what is the same for all of
+// them (state, unread counts, the inbox) is written once here. Import from ./index.js, which loads
+// every channel's class. Messages are written through modules/messages.
+//   GET   /api/v1/conversations        customers: their website one (or none); staff: the inbox
 //   GET   /api/v1/conversations/:id
 //   PATCH /api/v1/conversations/:id    { read?, status?, assignee? }  (customers: read only)
 export class Conversation extends BaseModel {
   static schema = ConversationCollection;
-  static required = ['customer'];
+  static channel; // the value of the channel field, set by each subclass
 
-  // The customer's conversation, created the first time anybody writes. One atomic upsert, so two
-  // first messages at the same moment cannot make two conversations.
-  static async forCustomer(customerId) {
-    return this.updateOne({ customer: customerId }, { $setOnInsert: { customer: customerId, status: 'open' } }, { upsert: true });
+  // Does the customer read this channel's messages on our website (so their unread count matters)?
+  static unreadByCustomerCounted = false;
+
+  // channel -> class. Each channel's file registers its class when it is imported.
+  static #channels = {};
+  static register(Type) {
+    Conversation.#channels[Type.channel] = Type;
   }
 
-  // One conversation for this user: staff open any, a customer only their own (others: 404).
-  static async findFor(id, actor) {
-    return actor.isStaff ? this.findById(id) : this.findOne({ _id: id, customer: actor.id });
+  // A conversation read from the database comes back as its channel's class.
+  static fromDoc(doc) {
+    if (!doc) return null;
+    const Type = Conversation.#channels[doc.channel];
+    if (!Type) throw new Error(`Conversation ${doc._id}: no class for channel "${doc.channel}" (import conversations from index.js; old data: npm run migrate)`);
+    return Type === this ? super.fromDoc(doc) : Type.fromDoc(doc);
+  }
+
+  // GET and PATCH /conversations/:id: staff open any conversation; a customer only their own
+  // website one (any other id is a 404 for them, also their Telegram one: that talk lives in Telegram).
+  static async findVisibleTo(id, actor) {
+    if (actor.isStaff) return this.findById(id);
+    return this.findOne({ _id: id, customer: actor.id, channel: 'site' });
   }
 
   // read: the caller has seen the messages (their side's unread count goes to 0).
@@ -40,10 +58,12 @@ export class Conversation extends BaseModel {
     return Object.keys(changes).length ? super.update(changes) : this;
   }
 
-  // A message was saved (modules/messages): the thread's head follows it in one atomic step.
-  // From the customer: unread for staff, and the conversation is open (again). From the shop (staff
-  // or the AI): unread for the customer, and answered. The first staff reply takes the conversation.
-  static async recordMessage(conversationId, message) {
+  // A message was saved in this conversation (modules/messages): the thread's head follows it in
+  // one atomic step. From the customer: unread for staff, and the conversation is open (again).
+  // From the shop (staff or the AI): answered, and unread for the customer where they read here.
+  // The first staff reply takes the conversation.
+  async recordMessage(message) {
+    const Type = this.constructor;
     const fromCustomer = message.author.type === 'customer';
     const update = {
       $set: {
@@ -51,20 +71,21 @@ export class Conversation extends BaseModel {
         lastMessage: { text: message.text.slice(0, 200), authorType: message.author.type, authorName: message.author.name },
         ...(message.author.type === 'system' ? {} : { status: fromCustomer ? 'open' : 'answered' }),
       },
-      $inc: fromCustomer ? { unreadByStaff: 1 } : { unreadByCustomer: 1 },
+      $inc: fromCustomer ? { unreadByStaff: 1 } : Type.unreadByCustomerCounted ? { unreadByCustomer: 1 } : {},
     };
-    const conversation = await this.updateOne({ _id: conversationId }, update);
-    if (message.author.type === 'staff' && !conversation.assignee) {
-      return (await this.updateOne({ _id: conversationId, assignee: null }, { $set: { assignee: message.author.user, assigneeName: message.author.name } }, { required: false })) ?? conversation;
+    const updated = await Type.updateOne({ _id: this.id }, update);
+    if (message.author.type === 'staff' && !updated.assignee) {
+      return (await Type.updateOne({ _id: this.id, assignee: null }, { $set: { assignee: message.author.user, assigneeName: message.author.name } }, { required: false })) ?? updated;
     }
-    return conversation;
+    return updated;
   }
 
-  // GET /api/v1/conversations. A customer: their own. Staff: the inbox, filtered by
-  // ?status=open|answered|closed, ?assignee=me|none|<id>, ?customer=<id>, ?unread=true.
-  static listFilter({ status, assignee, customer, unread } = {}, { actor } = {}) {
-    if (!actor.isStaff) return { customer: actor.id };
-    const filter = {};
+  // GET /api/v1/conversations. A customer: their website one. Staff: the inbox, filtered by
+  // ?status=open|answered|closed, ?assignee=me|none|<id>, ?customer=<id>, ?unread=true,
+  // ?channel=site|telegram.
+  static listFilter({ status, assignee, customer, unread, channel } = {}, { actor } = {}) {
+    if (!actor.isStaff) return { customer: actor.id, channel: 'site' };
+    const filter = channel ? { channel } : {};
     if (status) filter.status = status;
     if (assignee === 'me') filter.assignee = actor.id;
     else if (assignee === 'none') filter.assignee = null;
@@ -78,13 +99,36 @@ export class Conversation extends BaseModel {
     return { sort: { lastMessageAt: -1, _id: -1 } };
   }
 
-  // Each conversation comes with who the customer is (name, email, guest), read in one query,
-  // so the inbox shows names that are current, not copies.
   static async list(filter, options) {
     const page = await super.list(filter, options);
-    const ids = [...new Set(page.items.map((c) => String(c.customer)))];
-    const people = ids.length ? (await User.list({ _id: { $in: ids } }, { limit: ids.length })).items : [];
-    const byId = Object.fromEntries(people.map((person) => [person.id, { id: person.id, name: person.name, email: person.email, guest: person.guest ?? false }]));
-    return { ...page, items: page.items.map((c) => ({ ...c.toJSON(), customer: byId[String(c.customer)] ?? { id: String(c.customer) } })) };
+    return { ...page, items: await Conversation.withPeople(page.items) };
+  }
+
+  // One conversation the way the API shows it (GET and PATCH /conversations/:id).
+  static async describe(conversation) {
+    return (await Conversation.withPeople([conversation]))[0];
+  }
+
+  // Each conversation comes with who the customer is (name, email, guest), read in one query, so
+  // the inbox shows names that are current, not copies; customer null in a Telegram chat nobody is
+  // linked to. Each channel's class adds what is its own (details: Telegram adds the chat).
+  static async withPeople(conversations) {
+    const userIds = [...new Set(conversations.map((c) => c.customer && String(c.customer)).filter(Boolean))];
+    const people = userIds.length ? (await User.list({ _id: { $in: userIds } }, { limit: userIds.length })).items : [];
+    const personById = Object.fromEntries(people.map((p) => [p.id, { id: p.id, name: p.name, email: p.email, guest: p.guest ?? false }]));
+    const extra = {};
+    for (const Type of new Set(conversations.map((c) => c.constructor))) {
+      Object.assign(extra, await Type.details(conversations.filter((c) => c.constructor === Type)));
+    }
+    return conversations.map((c) => ({
+      ...c.toJSON(),
+      customer: c.customer ? (personById[String(c.customer)] ?? { id: String(c.customer) }) : null,
+      ...extra[c.id],
+    }));
+  }
+
+  // What a channel adds to its conversations in the API: { conversationId: { field: value } }.
+  static async details(conversations) {
+    return {};
   }
 }
