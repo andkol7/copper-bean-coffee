@@ -42,7 +42,7 @@ async function telegramBlock() {
         h('p', {}, 'Linked to ', h('strong', {}, chat.username ? `@${chat.username}` : chat.name), ` since ${date(chat.linkedAt)}. The bot `,h('a', { href: `https://t.me/${chat.bot}`, target: '_blank', rel: 'noopener' }, `@${chat.bot}`), ' knows it is you.'),
         chat.blocked && notice('You have blocked the bot in Telegram, so it cannot write to you. Unblock it and send it any message.', 'warning'),
         // News about orders (paid, shipped, cancelled, refunded) and the shop's answers on the website.
-        h('p', {}, h('label', {},
+        h('p', {}, h('label', { class: 'inline' },
           h('input', { type: 'checkbox', name: 'telegram-notifications', checked: chat.notifications, onchange: (event) => busy(box, async () => { await api('PATCH', '/telegram/chat', { notifications: event.target.checked }); await draw(); }) }),
           ' Send me news about my orders and the shop\'s answers in Telegram',
         )),
