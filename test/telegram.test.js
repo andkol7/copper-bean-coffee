@@ -501,7 +501,7 @@ describe('telegram: linking a chat to an account', () => {
 
     await paid.update({ status: 'paid' }, { actor: admin });
     expect(lastReply(ANN_CHAT)).to.include('Order CB-1001 is paid');
-    expect(lastMessage(ANN_CHAT).reply_markup.inline_keyboard[0]).to.deep.equal([{ text: 'CB-1001 · paid, we are packing it · $33.99', callback_data: `order:${paid.id}` }]);
+    expect(lastMessage(ANN_CHAT).reply_markup.inline_keyboard[0]).to.deep.equal([{ text: 'Show order CB-1001', callback_data: `order:${paid.id}` }]);
     expect(lastReply(ANN_CHAT)).to.include(`http://localhost:3000/order?id=${paid.id}`); // locally the address is in the text
     await paid.update({ status: 'shipped' }, { actor: admin });
     expect(lastReply(ANN_CHAT)).to.equal(`Order CB-1001 is on its way.\nhttp://localhost:3000/order?id=${paid.id}`);

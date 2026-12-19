@@ -1,7 +1,7 @@
 import { formatMoney } from '../../lib/template.js';
 import { settings } from '../settings/model.js';
 import { TelegramChat } from './model.js';
-import { orderButton, siteLink } from './order-view.js';
+import { siteLink } from './order-view.js';
 
 const say = (name, vars) => settings.botText(name, vars);
 
@@ -39,7 +39,10 @@ export class TelegramNotifications {
     const chat = await TelegramChat.forNews(order.customer);
     if (!chat) return;
     const site = siteLink(say('buttonSite'), settings.link('order', { orderId: order.id }));
-    const rows = [[orderButton(order)], site.button && [site.button]].filter(Boolean);
+    // Short: the news above already says what happened (the list's button with status and total
+    // would repeat it, and show the status before a partial refund as if nothing changed).
+    const show = { text: say('buttonShowOrder', { number: order.number }), callback_data: `order:${order.id}` };
+    const rows = [[show], site.button && [site.button]].filter(Boolean);
     await chat.send([text, site.line].filter(Boolean).join('\n'), { reply_markup: { inline_keyboard: rows } });
   }
 

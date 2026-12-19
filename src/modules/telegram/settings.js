@@ -44,6 +44,8 @@ export const SETTINGS = {
     siteMessage: 'New answer on the website from {author}:\n{text}\n{about}',
     buttonAnswer: 'Answer on the website',
     // News about an order, with a button that shows it.
+    // The button under the news: shows the order in the chat.
+    buttonShowOrder: 'Show order {number}',
     notifyPaid: 'Order {number} is paid, thank you! We are packing it.',
     notifyShipped: 'Order {number} is on its way.',
     notifyCancelled: 'Order {number} was cancelled: {reason}.',
