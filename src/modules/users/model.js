@@ -1,17 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { STAFF_ROLES, UserCollection } from './schema.js';
 import { BaseModel } from '../../lib/BaseModel.js';
+import { events } from '../../lib/events.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { hashPassword, verifyPassword } from '../../lib/password.js';
 import { escapeRegex } from '../../lib/validation.js';
-import { Address } from '../addresses/model.js';
-import { HourlyStat } from '../hourly-stats/model.js';
-import { Message } from '../messages/index.js';
-import { Note } from '../notes/model.js';
 import { Order } from '../orders/model.js';
 import { Session } from '../sessions/model.js';
 import { settings } from '../settings/model.js';
-import { TelegramChat } from '../telegram/model.js';
 
 // Same rule as the schema (lowercase, trim), applied to what we search by.
 export const normalizeEmail = (email) => email.trim().toLowerCase();
@@ -39,7 +35,7 @@ export class User extends BaseModel {
     this.passwordHash = await hashPassword(this.password);
     delete this.password;
     const created = await super.create(options);
-    await HourlyStat.recordCustomer(this);
+    await events.emit('customer.created', { user: this });
     return created;
   }
 
@@ -83,11 +79,9 @@ export class User extends BaseModel {
     if (options.actor?.id === this.id) throw forbidden(settings.message('ownAccount'));
     if (this.deletedAt) return true; // already wiped
 
-    await Session.endAllFor(this.id);
-    await Address.deleteMany({ user: this.id });
-    await Note.forgetCustomer(this.id); // what staff wrote about the person goes with the person
-    await Message.forgetCustomer(this.id); // and the conversation with them
-    await TelegramChat.forgetUser(this.id); // their Telegram chat is not linked to anybody any more
+    // Every module removes what is personal about them (src/listeners.js: logins, addresses, notes,
+    // conversations, the Telegram link). All of it must go, so a failure stops the deletion.
+    await events.emitOrFail('user.deleting', { user: this });
 
     if (!(await this.hasHistory())) return super.delete(options);
 
@@ -142,7 +136,7 @@ export class User extends BaseModel {
   static async forGuestOrder({ email, name }) {
     const address = normalizeEmail(email);
     const { record, inserted } = await this.upsert({ email: address }, { $setOnInsert: { email: address, name, role: 'customer', guest: true } });
-    if (inserted) await HourlyStat.recordCustomer(record);
+    if (inserted) await events.emit('customer.created', { user: record });
     return record;
   }
 

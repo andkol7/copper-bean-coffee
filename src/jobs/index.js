@@ -1,3 +1,4 @@
+import '../listeners.js'; // a job run on its own (npm run job) still sends the emails and counts the numbers
 import { Order } from '../modules/orders/model.js';
 import { settings } from '../modules/settings/model.js';
 import { StripePayment } from '../modules/transactions/index.js';

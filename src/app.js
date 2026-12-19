@@ -7,6 +7,7 @@ import { buildOpenApi } from './docs/openapi.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { logRequests } from './middleware/requestLog.js';
 import { buildRouter } from './router.js';
+import './listeners.js'; // who reacts to what happens in the shop (emails, sales numbers...)
 
 export const STRIPE_WEBHOOK_PATH = '/api/v1/stripe/webhook';
 

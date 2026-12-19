@@ -2,12 +2,11 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from '../../config.js';
 import { OrderCollection } from './schema.js';
 import { BaseModel } from '../../lib/BaseModel.js';
+import { events } from '../../lib/events.js';
 import { badRequest, conflict, forbidden, notFound, unauthorized } from '../../lib/errors.js';
 import { formatMoney } from '../../lib/template.js';
 import { Address } from '../addresses/model.js';
 import { Counter } from '../counters/model.js';
-import { HourlyStat } from '../hourly-stats/model.js';
-import { EmailTemplate } from '../email-templates/model.js';
 import { Product } from '../products/model.js';
 import { settings } from '../settings/model.js';
 import { ShippingMethod } from '../shipping/model.js';
@@ -101,8 +100,7 @@ export class Order extends BaseModel {
       await Order.#releaseStock(lines);
       throw err;
     }
-    await HourlyStat.recordOrder(this);
-    await this.#notify('order.created', { payWithinMinutes: settings.orders.unpaidExpireMinutes });
+    await events.emit('order.created', { order: this });
     return actor ? this : { ...this.toJSON(), guestToken: Order.guestToken(this.id) };
   }
 
@@ -178,43 +176,8 @@ export class Order extends BaseModel {
     // goods are with the customer, and getting them back is a separate story.
     if (to === 'cancelled' || (to === 'refunded' && from === 'paid')) await Order.#releaseStock(this.items);
 
-    // Tell the customer. For a cancel, say why: the note given, else who did it.
-    const EMAILS = { paid: 'order.paid', shipped: 'order.shipped', cancelled: 'order.cancelled' };
-    if (EMAILS[to]) {
-      const byCustomer = actor && String(actor.id) === String(this.customer);
-      const reason = note || settings.message(byCustomer ? 'cancelledByCustomer' : 'cancelledByShop');
-      await this.#notify(EMAILS[to], { reason });
-    }
-  }
-
-  // ---------- Emails to the customer ----------
-
-  // Sends one of the order emails (templates in modules/email-templates). An email that cannot be
-  // sent never undoes or breaks the order: the order is the real thing, the email only reports on it.
-  async #notify(key, extra = {}) {
-    try {
-      const to = await User.findById(this.customer, { required: false });
-      if (!to || to.deletedAt) return; // a wiped account has no address to write to
-      await EmailTemplate.send(key, { to: to.email, vars: { name: to.name, ...this.#emailVars(to), ...extra } });
-    } catch (err) {
-      console.error(`Email ${key} for order ${this.number} was not sent: ${err.message}`);
-    }
-  }
-
-  // What the order emails can say (the list an admin sees is in SYSTEM_TEMPLATES).
-  #emailVars(to) {
-    const a = this.shippingAddress;
-    return {
-      number: this.number,
-      items: this.items.map((item) => `${item.quantity} × ${item.name}  ${formatMoney(item.unitPriceCents * item.quantity)}`).join('\n'),
-      subtotal: formatMoney(this.subtotalCents),
-      shippingName: this.shipping.name,
-      shippingPrice: this.shipping.priceCents ? formatMoney(this.shipping.priceCents) : 'free',
-      total: formatMoney(this.totalCents),
-      address: [a.name, a.line1, a.line2, `${a.postalCode} ${a.city}, ${a.country}`, a.phone].filter(Boolean).join('\n'),
-      // A guest cannot log in: their link carries the order's guest token.
-      orderUrl: to.guest ? settings.link('guestOrder', { orderId: this.id, token: Order.guestToken(this.id) }) : settings.link('order', { orderId: this.id }),
-    };
+    // Who cares about it (the customer's email...) listens: src/listeners.js.
+    await events.emit('order.status-changed', { order: this, from, to, actor, note });
   }
 
   // Cancels the orders that were not paid in time and returns their stock. Called by the timer
@@ -287,11 +250,7 @@ export class Order extends BaseModel {
       // A part, or an order that was not a sale any more (cancelled, then paid): only the history.
       await this.updateIf({}, { $push: { statusHistory: { status: this.status, at: new Date(), by: actor?.id, note } } });
     }
-    await this.#notify('order.refunded', {
-      amount: formatMoney(amountCents),
-      refundedTotal: formatMoney(this.refundedCents),
-      reason: reason || settings.message('refundNoReason'),
-    });
+    await events.emit('order.refunded', { order: this, amountCents, actor, reason });
   }
 
   // A Stripe payment page stays open until expiresAt: the order must not be cancelled before it closes.

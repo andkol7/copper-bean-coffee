@@ -1,4 +1,4 @@
-import { HourlyStat } from '../hourly-stats/model.js';
+import { events } from '../../lib/events.js';
 import { ManualPaymentAccount } from '../payment-accounts/manual.js';
 import { Transaction } from './model.js';
 
@@ -23,7 +23,7 @@ export class ManualPayment extends Transaction {
       note,
       details: {},
     }).create();
-    await HourlyStat.recordPayment(payment, order);
+    await events.emit('payment.succeeded', { payment, order });
     return payment;
   }
 

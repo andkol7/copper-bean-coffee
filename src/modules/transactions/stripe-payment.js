@@ -1,7 +1,7 @@
 import { config } from '../../config.js';
 import { badRequest, conflict, serviceUnavailable, unauthorized } from '../../lib/errors.js';
 import { stripeGateway } from '../../lib/stripe.js';
-import { HourlyStat } from '../hourly-stats/model.js';
+import { events } from '../../lib/events.js';
 import { Order } from '../orders/model.js';
 import { StripePaymentAccount } from '../payment-accounts/stripe.js';
 import { settings } from '../settings/model.js';
@@ -150,7 +150,7 @@ export class StripePayment extends Transaction {
       },
     );
     if (!first) return 'already';
-    await HourlyStat.recordPayment(payment); // the money is in, whatever happens to the order below
+    await events.emit('payment.succeeded', { payment }); // the money is in, whatever happens to the order below
     if (details.saved) await account.rememberCard(details);
 
     if (!amountRight) {

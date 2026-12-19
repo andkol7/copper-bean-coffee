@@ -1,13 +1,20 @@
-// The shop settings as they are until an admin changes them (see model.js). An admin may change any
-// value here from the settings page; the database keeps only the changes. A text may use only the
-// {placeholders} its default uses, so the code always knows how to fill it in.
+import * as otp from '../otp/settings.js';
+import * as sessions from '../sessions/settings.js';
+import * as orders from '../orders/settings.js';
+import * as customers from '../customers/settings.js';
+import * as requestLogs from '../request-logs/settings.js';
+import * as transactions from '../transactions/settings.js';
+import * as hourlyStats from '../hourly-stats/settings.js';
+import * as telegram from '../telegram/settings.js';
+import * as addresses from '../addresses/settings.js';
 
-export const DEFAULTS = {
-  otp: {
-    ttlMinutes: 10,
-    maxAttempts: 5,
-    resendCooldownSeconds: 60,
-  },
+// The shop settings as they are until an admin changes them (see model.js). An admin may change any
+// value from the settings page; the database keeps only the changes. A text may use only the
+// {placeholders} its default uses, so the code always knows how to fill it in.
+//
+// Each module keeps its own sections in its settings.js (the bot's texts in telegram/settings.js...),
+// next to the code that uses them; this file collects them. The sections used everywhere are here.
+const SHARED = {
   // Requests per IP address, for routes with a `rateLimit` field in routes.js.
   // `max` applies at once after a change; `windowMinutes` on the next restart.
   rateLimits: {
@@ -16,35 +23,6 @@ export const DEFAULTS = {
     register: { windowMinutes: 60, max: 10 },
     order: { windowMinutes: 60, max: 20 },
     message: { windowMinutes: 10, max: 30 },
-  },
-  // Wrong passwords per email. After maxFailures, logging in with a password is closed for
-  // that email for lockMinutes after the last failure; logging in with an email code still works,
-  // so an attacker cannot lock the real user out.
-  passwordLock: {
-    maxFailures: 5,
-    lockMinutes: 15,
-  },
-  // Order numbers are prefix + a counting number: CB-1001, CB-1002...
-  // An order that is not paid within unpaidExpireMinutes is cancelled and its stock goes back
-  // on the shelf (checked every sweepMinutes). Without this, anybody could empty the shop by
-  // placing orders and never paying.
-  orders: {
-    numberPrefix: 'CB-',
-    numberStart: 1001,
-    unpaidExpireMinutes: 60,
-    sweepMinutes: 5,
-  },
-  // The customer card in the CRM shows this many latest orders.
-  customers: {
-    recentOrders: 5,
-    // The card: how many products in "what they bought", and how many events in the timeline.
-    topProducts: 10,
-    timelineEvents: 30,
-  },
-  // The request log (collection requestlogs): every API request, kept keepDays days.
-  requestLogs: {
-    enabled: true,
-    keepDays: 14,
   },
   // Addresses of the website's pages, for emails and for the Stripe return pages when a client
   // does not send its own. {appUrl} is APP_URL from .env. Changing the site's pages is a change here,
@@ -59,81 +37,6 @@ export const DEFAULTS = {
     messages: '{appUrl}/messages',
     // The shop's front page (the bot's "Open the shop" button).
     shop: '{appUrl}/',
-  },
-  // Payments: how often the job reconcile-payments asks Stripe about payments still open, in case a
-  // webhook was lost (or the server was down when it came).
-  payments: {
-    reconcileMinutes: 5,
-  },
-  // Sales reports (module hourly-stats). One record per UTC hour, added to as things happen; the
-  // browser makes its own days of them. A report covers at most maxDays days and lists the
-  // topProducts best sellers.
-  reports: {
-    maxDays: 366,
-    topProducts: 10,
-  },
-  // Telegram: a link from the account page to the bot works linkMinutes, once.
-  telegram: {
-    linkMinutes: 10,
-    // Email codes one chat may ask for in an hour (so nobody can use the bot to flood inboxes).
-    codesPerHour: 5,
-    // Messages to the shop one chat may write in an hour (so nobody can flood the inbox).
-    messagesPerHour: 30,
-  },
-  // What the Telegram bot says. Never anything private before the chat is linked to an account.
-  bot: {
-    welcome: 'Hello! This is Copper Bean Coffee. Write your question here and the shop will answer in this chat. To see your orders here and get news about them, link your shop account: press "Connect Telegram" on your account page, or send /link and confirm your email.',
-    welcomeBack: 'Hello again, {name}! Your Telegram is linked to the shop account {email}.',
-    help: 'Write your question here and the shop will answer in this chat.\n\nCommands:\n/link - link your shop account\n/cancel - stop what you started\n/help - this list\n\nOnce your account is linked, you can see your orders here.',
-    helpLinked: 'Write your question here and the shop will answer in this chat.\n\nCommands:\n/orders - your latest orders\n/order CB-1001 - one order (or just send its number)\n/unlink - unlink your shop account\n/help - this list',
-    // The command menu Telegram shows when you type "/": one command per line, "name - what it does".
-    // Applied by `npm run telegram:setup`.
-    commands: 'orders - My latest orders\norder - One order, like /order CB-1001\nlink - Link your shop account\nunlink - Unlink your shop account\nhelp - What I can do',
-    linkExpired: 'This link has expired or was already used. Get a new one on your account page, or send /link.',
-    linked: 'Done, {name}! This chat is now linked to your shop account {email}. Press "My orders" or send /orders to see your orders.',
-    alreadyLinked: 'This chat is already linked to {email}. Send /unlink first to link another account.',
-    askEmail: 'Send the email of your shop account. We will email you a code to confirm it is yours.',
-    notAnEmail: 'That does not look like an email. Send it like ann@example.com, or /cancel.',
-    codeSent: 'If {email} has an account, we have emailed a 6-digit code to it. Send the code here.',
-    askCode: 'Send the 6-digit code from the email, or /cancel.',
-    codeWrong: 'That code is wrong or has expired. Try again, or send /link for a new one.',
-    cooldown: 'Please wait {seconds} s before asking for a new code.',
-    tooManyCodes: 'You have asked for too many codes. Please try again in an hour.',
-    failed: 'Something went wrong on our side. Please try again in a few minutes.',
-    // The login code asked for on the login page with "Send to Telegram".
-    loginCode: 'Your Copper Bean Coffee login code: {code}\nIt works once, for {ttlMinutes} minutes. Never share it: we will never ask you for it. If you did not ask for it, ignore this message.',
-    cancelled: 'Stopped. Send /help to see what I can do.',
-    // A message written here goes to the shop's inbox. The thanks is sent for the first message
-    // of a talk (not for every message), the second one when the chat is not linked yet.
-    messageReceived: 'Thanks, the shop has your message and will answer here.',
-    messageReceivedNotLinked: 'Thanks, the shop has your message and will answer here. We do not know your shop account yet: to talk about your orders, send /link first.',
-    tooManyMessages: 'You have sent a lot of messages. Please wait a while: the shop will answer here.',
-    // A staff answer, as it arrives in the chat. {about} is "About order CB-1001." or empty.
-    shopMessage: '{author}:\n{text}\n{about}',
-    unlinked: 'This chat is not linked to a shop account any more.',
-    notLinked: 'This chat is not linked to a shop account. Send /link to link one.',
-    buttonOrders: 'My orders',
-    buttonSite: 'Open on the website',
-    buttonShop: 'Open the shop',
-    ordersTitle: 'Your latest orders. Press one to see it:',
-    noOrders: 'You have no orders yet.',
-    // The button of one order in the list.
-    orderButton: '{number} · {status} · {total}',
-    orderDetails: 'Order {number}: {status}\nPlaced {date}\n\n{items}\n\nItems: {subtotal}\nDelivery ({shippingName}): {shippingPrice}\nTotal: {total}',
-    orderRefunded: 'Refunded: {amount}',
-    orderPayBy: 'Please pay by {payBy}, otherwise the order is cancelled.',
-    orderNotFound: 'You have no order {number}. Send /orders to see your orders.',
-    statusPendingPayment: 'waiting for payment',
-    statusPaid: 'paid, we are packing it',
-    statusShipped: 'on its way',
-    statusCompleted: 'delivered',
-    statusCancelled: 'cancelled',
-    statusRefunded: 'refunded',
-    replaced: 'Your shop account {email} was linked to another Telegram chat, so this one is not linked any more.',
-  },
-  // How many saved addresses one customer may keep.
-  addresses: {
-    maxPerUser: 10,
   },
   messages: {
     // The same answer whether the email is registered or not, so it cannot be used
@@ -201,19 +104,24 @@ export const DEFAULTS = {
   },
 };
 
-// One line per section for the settings page, so an admin knows what they are changing.
-export const ABOUT = {
-  otp: 'Login codes sent by email: how long a code works, how many tries, how soon a new one may be asked for.',
+const SHARED_ABOUT = {
   rateLimits: 'Requests per IP address in a window of minutes. A new max applies at once, a new window after a restart.',
-  passwordLock: 'After this many wrong passwords for one email, password login waits; login with an email code still works.',
-  orders: 'Order numbers (prefix and first number), how long an order waits for payment, how often unpaid ones are checked.',
-  customers: 'The customer card in the CRM: how many orders, products and timeline events it shows.',
-  requestLogs: 'The log of API requests: on or off, and how many days it is kept.',
   links: 'Pages of the website used in emails and after payment. {appUrl} is the site address from the server settings.',
-  payments: 'How often payments still open are checked with Stripe, in case a webhook was lost.',
-  reports: 'Sales reports: the longest period and how many best sellers are listed.',
-  addresses: 'How many delivery addresses one customer may keep.',
-  telegram: 'The Telegram bot: how long a link from the account page works, how many email codes and messages one chat may send in an hour.',
-  bot: 'What the Telegram bot says. Words in {braces} are filled in by the shop.',
   messages: 'Short texts the shop shows or sends: errors, notices, notes. Words in {braces} are filled in by the shop.',
 };
+
+const MODULES = [otp, sessions, orders, customers, requestLogs, transactions, hourlyStats, telegram, addresses];
+
+// The order of the sections on the settings page.
+const ORDER = ['otp', 'rateLimits', 'passwordLock', 'orders', 'customers', 'requestLogs', 'links', 'payments', 'reports', 'telegram', 'bot', 'addresses', 'messages'];
+
+function collect(pick) {
+  const all = Object.assign({}, pick({ SETTINGS: SHARED, ABOUT: SHARED_ABOUT }), ...MODULES.map(pick));
+  const missing = ORDER.filter((key) => !(key in all));
+  const unplaced = Object.keys(all).filter((key) => !ORDER.includes(key));
+  if (missing.length || unplaced.length) throw new Error(`Settings sections out of place: missing ${missing}, not in ORDER ${unplaced}`);
+  return Object.fromEntries(ORDER.map((key) => [key, all[key]]));
+}
+
+export const DEFAULTS = collect((module) => module.SETTINGS);
+export const ABOUT = collect((module) => module.ABOUT);

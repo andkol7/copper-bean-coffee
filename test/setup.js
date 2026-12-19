@@ -4,6 +4,11 @@ process.env.NODE_ENV = 'test';
 
 // Root hooks, run around every test in every file.
 export const mochaHooks = {
+  // Who reacts to what (emails, sales numbers): loaded for tests that use the models without the app.
+  async beforeAll() {
+    await import('../src/listeners.js');
+  },
+
   async beforeEach() {
     // Emails sent in tests land in mailer.outbox (never sent for real). Many actions send one now
     // (placing an order, a status change), so every test starts with an empty outbox and only

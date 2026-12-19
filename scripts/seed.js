@@ -6,6 +6,7 @@ import { email, newPassword } from '../src/lib/validation.js';
 import { Product, slugify } from '../src/modules/products/model.js';
 import { ShippingMethod } from '../src/modules/shipping/model.js';
 import { User } from '../src/modules/users/model.js';
+import '../src/listeners.js'; // a seeded customer counts as a new customer, like any other
 
 // `npm run seed`: puts the starting data into the database in config.MONGODB_URI.
 // Safe to run again: an account that already exists is left exactly as it is, so a re-run

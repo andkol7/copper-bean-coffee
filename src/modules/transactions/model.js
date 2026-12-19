@@ -1,7 +1,7 @@
 import { BaseModel } from '../../lib/BaseModel.js';
 import { conflict, unauthorized } from '../../lib/errors.js';
 import { formatMoney } from '../../lib/template.js';
-import { HourlyStat } from '../hourly-stats/model.js';
+import { events } from '../../lib/events.js';
 import { Order } from '../orders/model.js';
 import { settings } from '../settings/model.js';
 import { TransactionCollection } from './schema.js';
@@ -131,7 +131,7 @@ export class Transaction extends BaseModel {
       await this.#release(refund.amountCents);
       return 'refund-failed';
     }
-    await HourlyStat.recordRefund(refund);
+    await events.emit('refund.succeeded', { refund });
     const order = await Order.findById(refund.order);
     await order.recordRefund({ amountCents: refund.amountCents, actor: refund.createdBy ? { id: refund.createdBy } : null, reason: refund.reason });
     return 'refunded';
