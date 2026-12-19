@@ -48,7 +48,8 @@ export const SETTINGS = {
     buttonShowOrder: 'Show order {number}',
     notifyPaid: 'Order {number} is paid, thank you! We are packing it.',
     notifyShipped: 'Order {number} is on its way.',
-    notifyCancelled: 'Order {number} was cancelled: {reason}.',
+    notifyCancelled: 'Order {number} was cancelled: {reason}.', // with the note staff gave, or "not paid in time"
+    notifyCancelledByShop: 'The shop cancelled order {number}.', // without a note
     notifyRefunded: 'We refunded {amount} for order {number}: {reason}.',
     unlinked: 'This chat is not linked to a shop account any more.',
     notLinked: 'This chat is not linked to a shop account. Send /link to link one.',

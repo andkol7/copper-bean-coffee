@@ -515,6 +515,9 @@ describe('telegram: linking a chat to an account', () => {
     const byShop = await Order.findById((await placeOrder(u.ann.id)).id);
     await byShop.update({ status: 'cancelled', note: 'out of season' }, { actor: admin });
     expect(lastReply(ANN_CHAT)).to.include('Order CB-1003 was cancelled: out of season.');
+    const noNote = await Order.findById((await placeOrder(u.ann.id)).id);
+    await noNote.update({ status: 'cancelled' }, { actor: admin });
+    expect(lastReply(ANN_CHAT)).to.include('The shop cancelled order CB-1004.');
     const own = await Order.findById((await placeOrder(u.ann.id)).id);
     const count = repliesTo(ANN_CHAT).length;
     await own.update({ status: 'cancelled' }, { actor: await User.findById(u.ann.id) });

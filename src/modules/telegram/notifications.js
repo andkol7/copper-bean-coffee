@@ -17,11 +17,11 @@ export class TelegramNotifications {
   // order.status-changed: paid, shipped, cancelled. Not when the customer cancelled it themselves
   // (they have just pressed the button), not for completed, and a refund has its own news below.
   static async statusChanged({ order, to, actor, note }) {
-    const key = { paid: 'notifyPaid', shipped: 'notifyShipped', cancelled: 'notifyCancelled' }[to];
+    let key = { paid: 'notifyPaid', shipped: 'notifyShipped', cancelled: 'notifyCancelled' }[to];
     if (!key) return;
     if (to === 'cancelled' && actor && String(actor.id) === String(order.customer)) return;
-    const reason = note || settings.message('cancelledByShop');
-    await TelegramNotifications.#aboutOrder(order, say(key, { number: order.number, reason }));
+    if (to === 'cancelled' && !note) key = 'notifyCancelledByShop';
+    await TelegramNotifications.#aboutOrder(order, say(key, { number: order.number, reason: note }));
   }
 
   // order.refunded: all of it or a part.
