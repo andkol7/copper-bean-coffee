@@ -4,7 +4,7 @@
 //
 //   class EmailChannel extends Channel {
 //     static channel = 'email';
-//     static wants(message, { customer, conversation }) { ... }        // should this message go this way?
+//     static async wants(message, { customer, conversation }) { ... }  // should this message go this way? (may be async)
 //     static async send(message, { customer, conversation }) { ... }   // true: sent; false: skipped (switched off...)
 // customer is null in a Telegram chat that is not linked yet.
 //   }
@@ -17,7 +17,7 @@ export class Channel {
     if (!Channel.#all.includes(channelClass)) Channel.#all.push(channelClass);
   }
 
-  static wants(message, to) {
+  static async wants(message, to) {
     return false;
   }
 
@@ -31,7 +31,7 @@ export class Channel {
   static async deliver(message, to) {
     const deliveries = [];
     for (const channelClass of Channel.#all) {
-      if (!channelClass.wants(message, to)) continue;
+      if (!(await channelClass.wants(message, to))) continue;
       try {
         const sent = await channelClass.send(message, to);
         deliveries.push({ channel: channelClass.channel, status: sent ? 'sent' : 'skipped', at: new Date() });

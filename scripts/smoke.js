@@ -107,7 +107,7 @@ try {
   section('System');
   await expectStatus('server is up', 200, 'GET', '/health');
   const spec = await expectStatus('API description', 200, 'GET', '/docs/openapi.json');
-  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 60);
+  check('the description lists every route', Object.values(spec.body.paths).reduce((n, m) => n + Object.keys(m).length, 0) === 61);
   const nope = await expectStatus('unknown route, JSON error', 404, 'GET', '/api/v1/nothing');
   check('error shape { error: { code, message } }', nope.body?.error?.code === 'not_found');
 
@@ -363,7 +363,14 @@ try {
   const tgCode = await expectStatus('a login code through Telegram', 201, 'POST', '/api/v1/auth/otp', { body: { email: 'nobody-tg@copperbean.test', channel: 'telegram' } });
   check('the answer speaks of Telegram and reveals nothing', /Telegram/.test(tgCode.body?.message ?? ''));
   await expectStatus('an unknown channel', 400, 'POST', '/api/v1/auth/otp', { body: { email: 'nobody-tg@copperbean.test', channel: 'sms' } });
+  const siteAnswer = await expectStatus('staff answer on the website', 201, 'POST', '/api/v1/messages', { token: admin.accessToken, body: { customer: demo.user.id, text: 'Also on the website.' } });
+  check('it is emailed and copied to the linked chat (failed here: no bot token)', siteAnswer.body?.deliveries?.map((d) => d.channel).join() === 'email,telegram');
+  const newsOff = await expectStatus('switch news in Telegram off', 200, 'PATCH', '/api/v1/telegram/chat', { token: demo.accessToken, body: { notifications: false } });
+  check('news are off', newsOff.body?.notifications === false);
+  check('a website answer is then only emailed', (await call('POST', '/api/v1/messages', { token: admin.accessToken, body: { customer: demo.user.id, text: 'Quiet now.' } })).body?.deliveries?.map((d) => d.channel).join() === 'email');
+  await expectStatus('the switch takes only true or false', 400, 'PATCH', '/api/v1/telegram/chat', { token: demo.accessToken, body: { notifications: 'off' } });
   await expectStatus('unlink from the account page', 204, 'DELETE', '/api/v1/telegram/chat', { token: demo.accessToken });
+  await expectStatus('no chat, nothing to switch', 404, 'PATCH', '/api/v1/telegram/chat', { token: demo.accessToken, body: { notifications: true } });
 
   // ---------- Leaving ----------
   section('Logout and deletion');

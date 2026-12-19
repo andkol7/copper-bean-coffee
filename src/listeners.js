@@ -6,6 +6,7 @@ import { Message } from './modules/messages/index.js';
 import { Note } from './modules/notes/model.js';
 import { Session } from './modules/sessions/model.js';
 import { TelegramChat } from './modules/telegram/model.js';
+import { TelegramNotifications } from './modules/telegram/notifications.js';
 
 // Who reacts to what happens in the shop: one line per reaction, in the order they run (like
 // routes.js for requests). The modules that do things only tell (lib/events.js); they never import
@@ -16,7 +17,9 @@ import { TelegramChat } from './modules/telegram/model.js';
 events.on('order.created', ({ order }) => HourlyStat.recordOrder(order));
 events.on('order.created', OrderEmails.created);
 events.on('order.status-changed', OrderEmails.statusChanged);
+events.on('order.status-changed', TelegramNotifications.statusChanged); // to the linked chat, if news are on
 events.on('order.refunded', OrderEmails.refunded);
+events.on('order.refunded', TelegramNotifications.refunded);
 
 // ---------- Money ----------
 events.on('payment.succeeded', ({ payment, order }) => HourlyStat.recordPayment(payment, order));

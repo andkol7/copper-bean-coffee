@@ -13,6 +13,7 @@ import { settings } from '../src/modules/settings/model.js';
 import { TelegramChatCollection, TelegramLinkCollection, TelegramUpdateCollection } from '../src/modules/telegram/schema.js';
 import { UserCollection } from '../src/modules/users/schema.js';
 import { User } from '../src/modules/users/model.js';
+import { Order } from '../src/modules/orders/model.js';
 import { startDb, stopDb } from './helpers/db.js';
 
 const app = createApp();
@@ -441,8 +442,9 @@ describe('telegram: linking a chat to an account', () => {
     const both = (await staff.conversations(`?customer=${u.ann.id}`)).body.items;
     expect(both.map((c) => c.channel).sort()).to.deep.equal(['site', 'telegram']);
     const site = both.find((c) => c.channel === 'site');
-    expect((await staff.answer({ conversation: site.id, text: 'Hello from the shop' })).body.deliveries.map((d) => d.channel)).to.deep.equal(['email']);
-    expect(lastReply(ANN_CHAT)).to.not.include('Hello from the shop');
+    // Answered on the website: emailed, and a copy to her linked chat that says to answer on the website.
+    expect((await staff.answer({ conversation: site.id, text: 'Hello from the shop' })).body.deliveries.map((d) => d.channel)).to.deep.equal(['email', 'telegram']);
+    expect(lastReply(ANN_CHAT)).to.include('New answer on the website').and.include('Hello from the shop');
     // Without a conversation, staff write to the website conversation, as before.
     expect((await staff.answer({ customer: u.ann.id, text: 'Another one' })).body.conversation).to.equal(site.id);
 
@@ -476,5 +478,79 @@ describe('telegram: linking a chat to an account', () => {
     } finally {
       await settings.reset();
     }
+  });
+  // ---------- News in the linked chat ----------
+
+  const adminUser = () => new User({ email: 'boss@example.com', name: 'Boss', password: PASSWORD, role: 'admin' }).create();
+  const switchNews = (token, notifications) => request(app).patch('/api/v1/telegram/chat').set('Authorization', `Bearer ${token}`).send({ notifications });
+
+  it('a linked chat hears when its order is paid, shipped, cancelled by the shop or refunded, with a button to see it', async () => {
+    const admin = await adminUser();
+    await linkAnn();
+    const paid = await Order.findById((await placeOrder(u.ann.id)).id);
+    const before = repliesTo(ANN_CHAT).length;
+
+    await paid.update({ status: 'paid' }, { actor: admin });
+    expect(lastReply(ANN_CHAT)).to.include('Order CB-1001 is paid');
+    expect(lastMessage(ANN_CHAT).reply_markup.inline_keyboard[0]).to.deep.equal([{ text: 'CB-1001 · paid, we are packing it · $33.99', callback_data: `order:${paid.id}` }]);
+    expect(lastReply(ANN_CHAT)).to.include(`http://localhost:3000/order?id=${paid.id}`); // locally the address is in the text
+    await paid.update({ status: 'shipped' }, { actor: admin });
+    expect(lastReply(ANN_CHAT)).to.equal(`Order CB-1001 is on its way.\nhttp://localhost:3000/order?id=${paid.id}`);
+    await paid.update({ status: 'completed' }, { actor: admin });
+    expect(repliesTo(ANN_CHAT)).to.have.length(before + 2); // nothing for "completed"
+
+    const refunded = await Order.findById((await placeOrder(u.ann.id, { status: 'paid' })).id);
+    await refunded.recordRefund({ amountCents: 1000, actor: admin, reason: 'a bag was torn' });
+    expect(lastReply(ANN_CHAT)).to.include('We refunded $10.00 for order CB-1002: a bag was torn.');
+
+    const byShop = await Order.findById((await placeOrder(u.ann.id)).id);
+    await byShop.update({ status: 'cancelled', note: 'out of season' }, { actor: admin });
+    expect(lastReply(ANN_CHAT)).to.include('Order CB-1003 was cancelled: out of season.');
+    const own = await Order.findById((await placeOrder(u.ann.id)).id);
+    const count = repliesTo(ANN_CHAT).length;
+    await own.update({ status: 'cancelled' }, { actor: await User.findById(u.ann.id) });
+    expect(repliesTo(ANN_CHAT)).to.have.length(count); // she cancelled it herself: no news
+
+    const bobs = await Order.findById((await placeOrder(u.bob.id)).id);
+    await bobs.update({ status: 'paid' }, { actor: admin }); // Bob has no chat: nothing goes anywhere
+    expect(repliesTo(BOB_CHAT)).to.have.length(0);
+  });
+
+  it('news can be switched off on the account page; a blocked bot gets none', async () => {
+    const admin = await adminUser();
+    expect((await switchNews(t.ann, false)).status).to.equal(404); // no chat yet
+    await linkAnn();
+    expect((await myChat(t.ann)).body.notifications).to.equal(true);
+    const off = await switchNews(t.ann, false);
+    expect(off.status).to.equal(200);
+    expect(off.body).to.include({ linked: true, notifications: false });
+    expect((await switchNews(t.ann, 'no')).status).to.equal(400);
+
+    const order = await Order.findById((await placeOrder(u.ann.id)).id);
+    const count = repliesTo(ANN_CHAT).length;
+    await order.update({ status: 'paid' }, { actor: admin });
+    expect(repliesTo(ANN_CHAT)).to.have.length(count);
+
+    expect((await switchNews(t.ann, true)).body.notifications).to.equal(true);
+    await TelegramChatCollection.updateOne({ chatId: ANN_CHAT }, { $set: { blockedAt: new Date() } });
+    await order.update({ status: 'shipped' }, { actor: admin });
+    expect(repliesTo(ANN_CHAT)).to.have.length(count);
+  });
+
+  it('a staff answer on the website is copied to the linked chat, unless news are off', async () => {
+    const staff = asStaff(await staffToken());
+    await linkAnn();
+    const answer = (await staff.answer({ customer: u.ann.id, text: 'Your beans are roasted.' })).body;
+    expect(answer.deliveries.map((d) => [d.channel, d.status])).to.deep.equal([['email', 'sent'], ['telegram', 'sent']]);
+    expect(lastReply(ANN_CHAT)).to.equal('New answer on the website from Mia from Copper Bean Coffee:\nYour beans are roasted.\n\nhttp://localhost:3000/messages');
+
+    await switchNews(t.ann, false);
+    const quiet = (await staff.answer({ customer: u.ann.id, text: 'And packed.' })).body;
+    expect(quiet.deliveries.map((d) => d.channel)).to.deep.equal(['email']);
+    expect(lastReply(ANN_CHAT)).to.not.include('And packed');
+
+    // Her own message on the website is not copied anywhere.
+    const res = await request(app).post('/api/v1/messages').set('Authorization', `Bearer ${t.ann}`).send({ text: 'Thanks!' });
+    expect(res.body.deliveries ?? []).to.deep.equal([]);
   });
 });

@@ -16,6 +16,11 @@ export class TelegramChat extends BaseModel {
     return Boolean(this.user);
   }
 
+  // News from the shop (orders, answers on the website) comes here unless switched off on the account page.
+  get notifications() {
+    return !this.notificationsOffAt;
+  }
+
   // The chat a message came from: created on the first message, refreshed on every next one.
   // Writing to the bot also means it is not blocked any more.
   static async fromMessage({ from, chat }) {
@@ -34,6 +39,18 @@ export class TelegramChat extends BaseModel {
   // The chat linked to an account, or null.
   static async ofUser(userId) {
     return this.findOne({ user: userId }, { required: false });
+  }
+
+  // The account's chat if it should get news from the shop: linked, news on, bot not blocked; else null.
+  static async forNews(userId) {
+    const chat = await this.ofUser(userId);
+    return chat && chat.notifications && !chat.blockedAt ? chat : null;
+  }
+
+  // The switch on the account page.
+  async setNotifications(on) {
+    const update = on ? { $unset: { notificationsOffAt: 1 } } : { $set: { notificationsOffAt: new Date() } };
+    return TelegramChat.updateOne({ _id: this.id }, update);
   }
 
   // Links this chat to the account. An account has one chat: if another chat had it, that chat is

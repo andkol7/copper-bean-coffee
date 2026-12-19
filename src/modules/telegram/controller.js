@@ -1,6 +1,7 @@
 import { BaseController } from '../../lib/BaseController.js';
 import { verifyTelegramWebhook } from '../../lib/telegram.js';
 import { config } from '../../config.js';
+import { notFound } from '../../lib/errors.js';
 import { settings } from '../settings/model.js';
 import { TelegramLink } from './link.js';
 import { TelegramChat } from './model.js';
@@ -15,8 +16,16 @@ class TelegramController extends BaseController {
     res.json({
       bot: config.TELEGRAM_BOT_USERNAME ?? null,
       linked: Boolean(chat),
-      ...(chat && { username: chat.username ?? null, name: chat.name, linkedAt: chat.linkedAt, blocked: Boolean(chat.blockedAt) }),
+      ...(chat && { username: chat.username ?? null, name: chat.name, linkedAt: chat.linkedAt, blocked: Boolean(chat.blockedAt), notifications: chat.notifications }),
     });
+  }
+
+  // PATCH /telegram/chat { notifications }: news from the shop in my chat on or off.
+  async updateMyChat(req, res) {
+    const chat = await TelegramChat.ofUser(req.user.id);
+    if (!chat) throw notFound(settings.message('telegramNotLinked'));
+    await chat.setNotifications(req.valid.body.notifications);
+    await this.myChat(req, res);
   }
 
   // POST /telegram/links: a one-time link that opens the bot and links the chat to my account.

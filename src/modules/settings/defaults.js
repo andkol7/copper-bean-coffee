@@ -99,6 +99,7 @@ const SHARED = {
     reportPeriodWrong: 'The period must start no later than it ends, and be at most {max} days long',
     telegramNotSetUp: 'Telegram is not set up on this server',
     telegramSecretInvalid: 'This request does not come from Telegram',
+    telegramNotLinked: 'Your account is not linked to a Telegram chat',
     settingUnknownPlaceholders: '{setting}: unknown placeholders {unknown}. It can use: {allowed}',
     settingLinkOutside: "{setting} must start with {appUrl}: links lead to this shop's website",
   },

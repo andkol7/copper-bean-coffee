@@ -19,7 +19,7 @@ export const SETTINGS = {
     // Applied by `npm run telegram:setup`.
     commands: 'orders - My latest orders\norder - One order, like /order CB-1001\nlink - Link your shop account\nunlink - Unlink your shop account\nhelp - What I can do',
     linkExpired: 'This link has expired or was already used. Get a new one on your account page, or send /link.',
-    linked: 'Done, {name}! This chat is now linked to your shop account {email}. Press "My orders" or send /orders to see your orders.',
+    linked: 'Done, {name}! This chat is now linked to your shop account {email}. Press "My orders" or send /orders to see your orders. News about your orders and the shop\'s answers will come here too (you can switch them off on your account page).',
     alreadyLinked: 'This chat is already linked to {email}. Send /unlink first to link another account.',
     askEmail: 'Send the email of your shop account. We will email you a code to confirm it is yours.',
     notAnEmail: 'That does not look like an email. Send it like ann@example.com, or /cancel.',
@@ -39,6 +39,15 @@ export const SETTINGS = {
     tooManyMessages: 'You have sent a lot of messages. Please wait a while: the shop will answer here.',
     // A staff answer, as it arrives in the chat. {about} is "About order CB-1001." or empty.
     shopMessage: '{author}:\n{text}\n{about}',
+    // An answer from the shop in the website conversation, copied to the linked chat; the button
+    // (or the address, locally) opens the website conversation to answer there.
+    siteMessage: 'New answer on the website from {author}:\n{text}\n{about}',
+    buttonAnswer: 'Answer on the website',
+    // News about an order, with a button that shows it.
+    notifyPaid: 'Order {number} is paid, thank you! We are packing it.',
+    notifyShipped: 'Order {number} is on its way.',
+    notifyCancelled: 'Order {number} was cancelled: {reason}.',
+    notifyRefunded: 'We refunded {amount} for order {number}: {reason}.',
     unlinked: 'This chat is not linked to a shop account any more.',
     notLinked: 'This chat is not linked to a shop account. Send /link to link one.',
     buttonOrders: 'My orders',

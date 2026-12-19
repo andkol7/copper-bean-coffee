@@ -63,6 +63,7 @@ export const SUMMARIES = {
   'GET /api/v1/email-templates': 'All email templates, with the variables each may use (admin)',
   'POST /api/v1/email-templates': 'Add an email template of your own (admin)',
   'GET /api/v1/telegram/chat': 'Is my account linked to a Telegram chat with the bot?',
+  'PATCH /api/v1/telegram/chat': 'Switch news from the shop in my Telegram chat on or off',
   'DELETE /api/v1/telegram/chat': 'Unlink my account from its Telegram chat',
   'POST /api/v1/telegram/links': 'A one-time t.me link that opens the bot and links the chat to my account',
   'POST /api/v1/telegram/webhook': "Telegram's updates (no login: proven by the X-Telegram-Bot-Api-Secret-Token header)",

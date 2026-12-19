@@ -517,7 +517,20 @@ try {
   await page.click('::-p-xpath(//section[@id="telegram"]//button[text()="Connect Telegram"])');
   await page.waitForSelector('#telegram a.button');
   check('Connect gives a one-time link that opens the bot', /^https:\/\/t\.me\/UiCheckBot\?start=[\w-]{32}$/.test(await page.$eval('#telegram a.button', (a) => a.href)));
-  await page.click('::-p-xpath(//section[@id="telegram"]//button[text()="Cancel"])');
+  // Start pressed in Telegram (posted to the webhook as Telegram would): the page sees it linked.
+  const startToken = new URL(await page.$eval('#telegram a.button', (a) => a.href)).searchParams.get('start');
+  const linkUpdate = { update_id: 900001, message: { message_id: 1, date: 0, text: `/start ${startToken}`, chat: { id: 778001, type: 'private' }, from: { id: 778001, first_name: 'Demo', username: 'demo_tg' } } };
+  await fetch(`${BASE}/api/v1/telegram/webhook`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': env.TELEGRAM_WEBHOOK_SECRET }, body: JSON.stringify(linkUpdate) });
+  await page.waitForSelector('#telegram input[name=telegram-notifications]', { timeout: 10_000 });
+  check('after Start in Telegram the page shows the chat linked, news on', (await page.$eval('#telegram', (e) => e.innerText)).includes('@demo_tg') && (await page.$eval('#telegram input[name=telegram-notifications]', (i) => i.checked)));
+  await page.click('#telegram input[name=telegram-notifications]');
+  await page.waitForNetworkIdle({ idleTime: 300 });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.waitForSelector('#telegram input[name=telegram-notifications]');
+  check('news in Telegram can be switched off, and it stays off', !(await page.$eval('#telegram input[name=telegram-notifications]', (i) => i.checked)));
+  await page.click('::-p-xpath(//section[@id="telegram"]//button[text()="Unlink Telegram"])');
+  await page.waitForSelector('::-p-xpath(//section[@id="telegram"]//button[text()="Connect Telegram"])');
+  check('Unlink on the account page', true);
   await page.evaluate(() => localStorage.removeItem('cb.session'));
   await go('/product?slug=earl-grey');
   await page.click('form.buy button[type=submit]');

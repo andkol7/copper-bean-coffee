@@ -21,6 +21,8 @@ const telegramChatSchema = new mongoose.Schema(
     linkedAt: { type: Date },
     // Telegram answered 403 (the person blocked the bot): nothing is sent until they write again.
     blockedAt: { type: Date },
+    // The person switched news from the shop off on the account page (no date = news on).
+    notificationsOffAt: { type: Date },
     // Where a conversation with the bot stands: waiting for an email, then for the code sent to it.
     step: {
       kind: { type: String, enum: ['email', 'code'] },
