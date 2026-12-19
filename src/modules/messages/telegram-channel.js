@@ -33,7 +33,8 @@ export class TelegramChannel extends Channel {
     const chat = await TelegramChat.forNews(customer.id);
     if (!chat) return false; // switched off or unlinked a moment ago
     const site = siteLink(settings.botText('buttonAnswer'), settings.link('messages'));
-    const text = [settings.botText('siteMessage', vars), site.line].filter(Boolean).join('\n');
+    // trimEnd: no empty line where {about} is empty (an answer not about an order).
+    const text = [settings.botText('siteMessage', vars).trimEnd(), site.line].filter(Boolean).join('\n');
     return TelegramChannel.#sent(chat, await chat.send(text, site.button ? { reply_markup: { inline_keyboard: [[site.button]] } } : {}));
   }
 

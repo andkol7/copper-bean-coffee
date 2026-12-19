@@ -554,7 +554,7 @@ describe('telegram: linking a chat to an account', () => {
     await linkAnn();
     const answer = (await staff.answer({ customer: u.ann.id, text: 'Your beans are roasted.' })).body;
     expect(answer.deliveries.map((d) => [d.channel, d.status])).to.deep.equal([['email', 'sent'], ['telegram', 'sent']]);
-    expect(lastReply(ANN_CHAT)).to.equal('New answer on the website from Mia from Copper Bean Coffee:\nYour beans are roasted.\n\nhttp://localhost:3000/messages');
+    expect(lastReply(ANN_CHAT)).to.equal('New answer on the website from Mia from Copper Bean Coffee:\nYour beans are roasted.\nhttp://localhost:3000/messages');
 
     await switchNews(t.ann, false);
     const quiet = (await staff.answer({ customer: u.ann.id, text: 'And packed.' })).body;
