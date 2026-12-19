@@ -25,6 +25,14 @@ export class TelegramConversation extends Conversation {
     return this.updateOne({ telegramChat: chat.id }, { $set: { customer: chat.user } }, { required: false });
   }
 
+  // Only while the chat is linked to this conversation's customer: after /unlink the conversation
+  // keeps its history and customer, but nobody proves any more that the chat is theirs.
+  async knowsWhoReads() {
+    if (!this.customer) return false;
+    const chat = await TelegramChat.findById(this.telegramChat, { required: false });
+    return Boolean(chat?.user) && String(chat.user) === String(this.customer);
+  }
+
   // The inbox shows who is in the chat: Telegram's name, @username, linked, blocked the bot.
   static async details(conversations) {
     const chatIds = [...new Set(conversations.map((c) => String(c.telegramChat)))];

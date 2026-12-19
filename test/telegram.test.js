@@ -445,6 +445,16 @@ describe('telegram: linking a chat to an account', () => {
     expect(lastReply(ANN_CHAT)).to.not.include('Hello from the shop');
     // Without a conversation, staff write to the website conversation, as before.
     expect((await staff.answer({ customer: u.ann.id, text: 'Another one' })).body.conversation).to.equal(site.id);
+
+    // After /unlink the conversation keeps its customer and history, but orders are off: nobody
+    // proves any more that the chat is Ann's. Plain answers still go.
+    await write(ANN_CHAT, '/unlink');
+    const unlinked = (await staff.conversations(`?channel=telegram&customer=${u.ann.id}`)).body.items[0];
+    expect(unlinked).to.deep.include({ id: after.id, telegram: { name: 'Ann Tg', username: 'ann_tg', linked: false, blocked: false } });
+    expect((await staff.answer({ conversation: after.id, text: 'About it', order: order.id })).status).to.equal(404);
+    expect((await staff.answer({ conversation: after.id, text: 'Write to us any time.' })).status).to.equal(201);
+    await linkAnn();
+    expect((await staff.answer({ conversation: after.id, text: 'Linked again', order: order.id })).status).to.equal(201);
   });
 
   it('an answer to a chat that blocked the bot is marked failed; too many messages in an hour are refused', async () => {

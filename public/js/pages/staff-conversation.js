@@ -43,9 +43,9 @@ page('Conversation', async (app) => {
       h('p', {}, h('a', { href: '/staff/inbox' }, '← Inbox'), customer && [' · ', h('a', { href: `/staff/customer?id=${customer.id}` }, 'Customer card')]),
       h('h1', {}, name, ' ', conversation ? conversationBadge(conversation.status) : null, customer?.guest ? [' ', h('span', { class: 'badge' }, 'guest')] : null, conversation && channelBadges(conversation)),
       telegram
-        ? h('p', { class: 'muted' }, 'In Telegram', tg.username ? ` as @${tg.username}` : '', customer ? ` · linked to ${customer.email}` : '', ' · answers go to that chat only')
+        ? h('p', { class: 'muted' }, 'In Telegram', tg.username ? ` as @${tg.username}` : '', customer && tg.linked ? ` · linked to ${customer.email}` : '', ' · answers go to that chat only')
         : h('p', { class: 'muted' }, customer.email, customer.guest ? ' · ordered without an account: answers reach them by email only' : ''),
-      telegram && !customer && notice('This Telegram chat is not linked to a shop account: we do not know who is writing. Do not share order details or personal data here. To talk about an order, ask them to send /link to the bot first.', 'warning'),
+      telegram && !tg.linked && notice(`This Telegram chat is not linked to a shop account${customer ? ` now (it was linked to ${customer.email} before)` : ''}: we do not know who is writing. Do not share order details or personal data here. To talk about an order, ask them to send /link to the bot first.`, 'warning'),
       telegram && tg.blocked && notice('They blocked the bot: answers do not reach them until they start it again.', 'warning'),
       conversation && controls(conversation, draw),
       h(
@@ -92,7 +92,7 @@ function writeForm({ conversation, customer, name }, redraw) {
   const telegram = conversation?.channel === 'telegram';
   const text = h('textarea', { name: 'text', rows: 3, maxlength: 2000, required: true, placeholder: telegram ? `A message to ${name} in Telegram` : `A message to ${name} (they get it by email too)` });
   // Orders can be named only when we know whose they are.
-  const orders = customer?.recentOrders ?? [];
+  const orders = telegram && !conversation.telegram?.linked ? [] : (customer?.recentOrders ?? []);
   const order = h('select', { name: 'order' }, h('option', { value: '' }, 'Not about an order'), orders.map((o) => h('option', { value: o.id }, `About order ${o.number}`)));
   const form = h(
     'form',

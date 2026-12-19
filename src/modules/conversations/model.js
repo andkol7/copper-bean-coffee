@@ -127,6 +127,12 @@ export class Conversation extends BaseModel {
     }));
   }
 
+  // Do we know that the person reading this conversation is its customer (so staff may talk about
+  // their orders)? On the website, yes: it is their account.
+  async knowsWhoReads() {
+    return Boolean(this.customer);
+  }
+
   // What a channel adds to its conversations in the API: { conversationId: { field: value } }.
   static async details(conversations) {
     return {};

@@ -41,9 +41,10 @@ export class Message extends BaseModel {
     // in their body is ignored, like the owner of an address).
     conversation ??= await SiteConversation.findOrCreate(customer.id);
 
-    // The order it is about must be this customer's (a chat nobody is linked to has no orders).
+    // The order it is about must be this customer's, and the conversation must be one where we know
+    // who reads it (a Telegram chat that is not linked to the account now: no orders).
     if (this.order) {
-      const order = customer && (await Order.findOne({ _id: this.order, customer: customer.id }, { required: false }));
+      const order = customer && (await conversation.knowsWhoReads()) && (await Order.findOne({ _id: this.order, customer: customer.id }, { required: false }));
       if (!order) throw notFound('Order');
       this.orderNumber = order.number;
     }
