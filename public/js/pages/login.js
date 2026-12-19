@@ -68,7 +68,18 @@ function codeForm(done) {
   const email = h('input', { type: 'email', name: 'email', required: true, autocomplete: 'email' });
   const code = h('input', { name: 'code', inputmode: 'numeric', pattern: '\\d{6}', maxlength: 6, placeholder: '6 digits', autocomplete: 'one-time-code' });
   const codeLabel = h('span', {}, 'Code from the email');
-  const codeStep = h('div', { class: 'stack', hidden: true }, h('label', {}, codeLabel, code), h('button', { type: 'submit' }, 'Log in'));
+  // A mistyped email: back to the first step, to type it again and ask for a new code.
+  const anotherEmail = h('button', { type: 'button', class: 'link', onclick: () => {
+    sent = false;
+    email.readOnly = false;
+    askButtons.hidden = false;
+    codeStep.hidden = true;
+    code.required = false;
+    code.value = '';
+    form.querySelectorAll('.alert').forEach((el) => el.remove());
+    email.focus();
+  } }, 'Use another email');
+  const codeStep = h('div', { class: 'stack', hidden: true }, h('label', {}, codeLabel, code), h('div', { class: 'button-row' }, h('button', { type: 'submit' }, 'Log in'), anotherEmail));
   // Two submit buttons: the one pressed (event.submitter) says where the code goes.
   const askButtons = h(
     'div',

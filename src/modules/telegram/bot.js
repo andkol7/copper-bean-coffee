@@ -146,6 +146,8 @@ export class TelegramBot {
 
   // The code from the email. Otp.verify keeps the limits (5 tries, expiry, used once).
   static async #takeCode(chat, text) {
+    // An email instead of the code: the first one was mistyped; a code goes to this one instead.
+    if (emailSchema.safeParse(text).success) return this.#takeEmail(chat, text);
     if (!otpCode.safeParse(text).success) {
       await chat.send(say('askCode'));
       return 'ask-code';

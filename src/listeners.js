@@ -16,6 +16,7 @@ import { TelegramNotifications } from './modules/telegram/notifications.js';
 // ---------- Orders ----------
 events.on('order.created', ({ order }) => HourlyStat.recordOrder(order));
 events.on('order.created', OrderEmails.created);
+events.on('order.created', ({ order, customer, guestCheckout }) => guestCheckout && Address.keepFromGuestCheckout(order, customer));
 events.on('order.status-changed', OrderEmails.statusChanged);
 events.on('order.status-changed', TelegramNotifications.statusChanged); // to the linked chat, if news are on
 events.on('order.refunded', OrderEmails.refunded);

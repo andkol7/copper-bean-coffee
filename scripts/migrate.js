@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { pathToFileURL } from 'node:url';
 import { config } from '../src/config.js';
 import { connectDb, disconnectDb } from '../src/db.js';
+import { AddressCollection } from '../src/modules/addresses/schema.js';
 import { ConversationCollection } from '../src/modules/conversations/schema.js';
 import { HourlyStat } from '../src/modules/hourly-stats/model.js';
 import { OrderCollection } from '../src/modules/orders/schema.js';
@@ -112,6 +113,29 @@ export const MIGRATIONS = {
     const result = await conversations.updateMany({ channel: { $exists: false } }, { $set: { channel: 'site' } });
     await ConversationCollection.createIndexes();
     return `${result.modifiedCount} conversations`;
+  },
+
+  // 2026-12-19: a guest checkout now keeps the typed address as the guest's saved address. Older
+  // guests (also the ones who have logged in since) have it only in their orders: each gets the
+  // address of their latest order. A guest user is told apart by being created by the checkout
+  // itself, within a minute before their first order (an account registers, saves an address, then
+  // orders). Only customers with no saved address: one who deleted theirs is never given one back
+  // unless they were a guest who never had one.
+  'guest-addresses': async () => {
+    const byCustomer = await OrderCollection.aggregate([
+      { $sort: { createdAt: 1 } },
+      { $group: { _id: '$customer', firstAt: { $first: '$createdAt' }, address: { $last: '$shippingAddress' } } },
+    ]);
+    let added = 0;
+    for (const { _id, firstAt, address } of byCustomer) {
+      const user = await UserCollection.collection.findOne({ _id, role: 'customer', deletedAt: null });
+      if (!user || user.createdAt > firstAt || firstAt - user.createdAt > 60_000) continue;
+      if (!address || (await AddressCollection.exists({ user: _id }))) continue;
+      const { name, phone, line1, line2, city, postalCode, country } = address;
+      await AddressCollection.create({ user: _id, name, phone, line1, ...(line2 && { line2 }), city, postalCode, country });
+      added++;
+    }
+    return `${added} addresses`;
   },
 };
 

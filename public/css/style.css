@@ -1,5 +1,8 @@
 /* Copper Bean Coffee: one small stylesheet, no framework. */
 
+/* The hidden attribute always hides, also on elements whose class sets display (.stack, .button-row...). */
+[hidden] { display: none !important; }
+
 :root {
   --bg: #faf7f2;
   --surface: #ffffff;

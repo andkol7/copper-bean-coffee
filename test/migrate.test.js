@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import mongoose from 'mongoose';
 import { migrate } from '../scripts/migrate.js';
+import { AddressCollection } from '../src/modules/addresses/schema.js';
 import { ConversationCollection } from '../src/modules/conversations/schema.js';
 import { OrderCollection } from '../src/modules/orders/schema.js';
 import { PaymentAccountCollection } from '../src/modules/payment-accounts/schema.js';
@@ -12,7 +13,7 @@ import { startDb, stopDb } from './helpers/db.js';
 describe('npm run migrate', () => {
   before(startDb);
   after(stopDb);
-  afterEach(() => Promise.all([PaymentAccountCollection, TransactionCollection, OrderCollection, UserCollection, ConversationCollection].map((c) => c.deleteMany({}))));
+  afterEach(() => Promise.all([PaymentAccountCollection, TransactionCollection, OrderCollection, UserCollection, ConversationCollection, AddressCollection].map((c) => c.deleteMany({}))));
 
   // A transaction as the code before `provider` saved it (written past Mongoose's checks).
   async function oldTransaction(account, fields = {}) {
@@ -123,5 +124,30 @@ describe('npm run migrate', () => {
       error = err;
     }
     expect(error?.message).to.include('no class for provider');
+  });
+
+  it('guest-addresses: a customer made by a guest checkout gets the address of their latest order', async () => {
+    const at = (iso) => new Date(iso);
+    const address = (line1) => ({ name: 'Paul Green', phone: '+380503333333', line1, city: 'Odessa', postalCode: '12345', country: 'UA' });
+    const { insertedIds: users } = await UserCollection.collection.insertMany([
+      { email: 'paul@example.com', name: 'Paul Green', role: 'customer', deletedAt: null, createdAt: at('2026-12-08T19:52:55.434Z'), emailVerifiedAt: at('2026-12-08T19:59:05Z') }, // was a guest
+      { email: 'reg@example.com', name: 'Reg', role: 'customer', deletedAt: null, createdAt: at('2026-12-01T10:00:00Z') }, // registered, deleted their address later
+      { email: 'kept@example.com', name: 'Kept', role: 'customer', deletedAt: null, createdAt: at('2026-12-02T10:00:00Z') }, // a guest who has an address already
+    ]);
+    const order = (customer, createdAt, line1) => ({ number: `CB-${line1}`, customer, createdAt: at(createdAt), shippingAddress: address(line1) });
+    await OrderCollection.collection.insertMany([
+      order(users[0], '2026-12-08T19:52:55.587Z', 'White Street, 5'),
+      order(users[0], '2026-12-10T08:00:00Z', 'Black Street, 7'),
+      order(users[1], '2026-12-01T10:05:00Z', 'Reg Street, 1'),
+      order(users[2], '2026-12-02T10:00:00.100Z', 'Kept Street, 2'),
+    ]);
+    await AddressCollection.collection.insertOne({ user: users[2], ...address('Kept Street, 2') });
+
+    expect((await migrate())['guest-addresses']).to.equal('1 addresses');
+    const pauls = await AddressCollection.find({ user: users[0] }).lean();
+    expect(pauls.map((a) => a.line1)).to.deep.equal(['Black Street, 7']); // the latest order's
+    expect(await AddressCollection.countDocuments({ user: users[1] })).to.equal(0);
+    expect(await AddressCollection.countDocuments({ user: users[2] })).to.equal(1);
+    expect((await migrate())['guest-addresses']).to.equal('0 addresses'); // running again changes nothing
   });
 });

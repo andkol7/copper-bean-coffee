@@ -100,7 +100,8 @@ export class Order extends BaseModel {
       await Order.#releaseStock(lines);
       throw err;
     }
-    await events.emit('order.created', { order: this });
+    // guestCheckout: placed without a login (the address was typed, not one of the saved ones).
+    await events.emit('order.created', { order: this, customer, guestCheckout: !actor });
     return actor ? this : { ...this.toJSON(), guestToken: Order.guestToken(this.id) };
   }
 

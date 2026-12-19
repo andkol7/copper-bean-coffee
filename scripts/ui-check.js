@@ -444,12 +444,15 @@ try {
   await page.waitForNavigation({ waitUntil: 'networkidle0' }).catch(() => {});
   await go('/login');
   await page.click('button[data-tab=code]');
+  check('the code field shows only after a code is asked for', await page.$eval('input[name=code]', (i) => i.offsetParent === null));
   await fill('input[name=email]', 'nobody-tg@copperbean.test');
   await page.click('form button[value=telegram]');
   await waitText('linked to Telegram');
   check('"Send to Telegram" asks for the code from Telegram', (await text()).includes('Code from Telegram'));
-  await go('/login');
-  await page.click('button[data-tab=code]');
+  // A mistyped email: back to the first step without reloading the page.
+  await page.click('::-p-xpath(//button[text()="Use another email"])');
+  const editable = { readOnly: await page.$eval('input[name=email]', (i) => i.readOnly), ask: await page.$eval('form button[value=email]', (b) => b.offsetParent !== null), codeShown: (await text()).includes('Code from Telegram') };
+  check('"Use another email" makes the email editable again', !editable.readOnly && editable.ask && !editable.codeShown, JSON.stringify(editable));
   await fill('input[name=email]', DEMO.email);
   await page.click('form button[type=submit]');
   await waitText('If this email is registered');

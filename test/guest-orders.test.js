@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { mailer } from '../src/lib/mailer.js';
 import { stripeGateway } from '../src/lib/stripe.js';
+import { AddressCollection } from '../src/modules/addresses/schema.js';
 import { CounterCollection } from '../src/modules/counters/schema.js';
 import { OrderCollection } from '../src/modules/orders/schema.js';
 import { Order } from '../src/modules/orders/model.js';
@@ -67,7 +68,7 @@ describe('guest orders', () => {
   });
   afterEach(() =>
     Promise.all(
-      [UserCollection, SessionCollection, OtpCodeCollection, OrderCollection, TransactionCollection, PaymentAccountCollection, ProductCollection, ShippingMethodCollection, CounterCollection].map((c) =>
+      [UserCollection, AddressCollection, SessionCollection, OtpCodeCollection, OrderCollection, TransactionCollection, PaymentAccountCollection, ProductCollection, ShippingMethodCollection, CounterCollection].map((c) =>
         c.deleteMany({}),
       ),
     ),
@@ -150,6 +151,25 @@ describe('guest orders', () => {
     const refused = await order({ email: 'nobody@example.com', address: { ...ADDRESS, country: 'PL' } }); // no delivery there
     expect(refused.status).to.equal(400);
     expect(await User.findByEmail('nobody@example.com')).to.equal(null);
+  });
+
+  it('the typed address is kept as the guest\'s saved address: once, not past the limit; never for an account', async () => {
+    const { body } = await guestOrder();
+    const saved = () => AddressCollection.find({ user: body.customer }).lean();
+    expect(await saved()).to.have.length(1);
+    expect((await saved())[0]).to.include({ name: 'Gina Guest', line1: '5 Sadova St', city: 'Lviv', country: 'UA' });
+    await guestOrder(); // the same address again
+    await order({ email: GUEST, address: { ...ADDRESS, line2: 'flat 3' } }); // another one
+    expect((await saved()).map((a) => a.line2 ?? null)).to.have.members([null, 'flat 3']);
+
+    // After logging in with a code, the address is there to order with.
+    const token = (await loginWithCode(GUEST)).body.accessToken;
+    expect((await request(app).get('/api/v1/addresses').set('Authorization', `Bearer ${token}`)).body.items).to.have.length(2);
+
+    // Somebody who is not logged in cannot add addresses to an account by ordering with its email.
+    const owner = await new User({ email: 'owner@example.com', name: 'Owner', password: PASSWORD }).create();
+    await order({ email: 'owner@example.com', address: ADDRESS });
+    expect(await AddressCollection.countDocuments({ user: owner.id })).to.equal(0);
   });
 
   it('two guest orders at the same moment with a new email make one guest, not two', async () => {

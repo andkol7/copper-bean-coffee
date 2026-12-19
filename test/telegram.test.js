@@ -108,7 +108,7 @@ describe('telegram: linking a chat to an account', () => {
     expect((await write(ANN_CHAT, '/link')).body.outcome).to.equal('ask-email');
     expect((await write(ANN_CHAT, 'not an email')).body.outcome).to.equal('not-an-email');
     expect((await write(ANN_CHAT, '  ANN@example.com ')).body.outcome).to.equal('code-sent');
-    expect(lastReply(ANN_CHAT)).to.equal('If ann@example.com has an account, we have emailed a 6-digit code to it. Send the code here.');
+    expect(lastReply(ANN_CHAT)).to.include('If ann@example.com has an account, we have emailed a 6-digit code to it.');
     expect(mailer.outbox.map((m) => m.to)).to.deep.equal(['ann@example.com']);
     expect(mailer.outbox[0].subject).to.match(/^Your code to link Telegram: \d{6}$/);
     const code = mailer.outbox[0].text.match(/\b(\d{6})\b/)[1];
@@ -120,10 +120,19 @@ describe('telegram: linking a chat to an account', () => {
     expect((await User.findById(u.ann.id)).emailVerifiedAt).to.be.instanceOf(Date); // the email is proven
   });
 
+  it('a mistyped email can be corrected while the bot waits for the code', async () => {
+    await write(ANN_CHAT, '/link');
+    expect((await write(ANN_CHAT, 'anne@example.com')).body.outcome).to.equal('code-sent'); // a typo: no such account
+    expect(mailer.outbox).to.have.length(0);
+    expect((await write(ANN_CHAT, 'ann@example.com')).body.outcome).to.equal('code-sent'); // instead of the code
+    const code = mailer.outbox[0].text.match(/\b(\d{6})\b/)[1];
+    expect((await write(ANN_CHAT, code)).body.outcome).to.equal('linked-by-code');
+  });
+
   it('an email with no account gets the same answer and no email; a guest who proves the email becomes an account', async () => {
     await write(ANN_CHAT, '/link');
     await write(ANN_CHAT, 'nobody@example.com');
-    expect(lastReply(ANN_CHAT)).to.equal('If nobody@example.com has an account, we have emailed a 6-digit code to it. Send the code here.');
+    expect(lastReply(ANN_CHAT)).to.equal('If nobody@example.com has an account, we have emailed a 6-digit code to it. Send the code here (or another email, if this one is wrong).');
     expect(mailer.outbox).to.have.length(0);
     expect((await write(ANN_CHAT, '123456')).body.outcome).to.equal('code-wrong');
 
